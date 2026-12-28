@@ -50,6 +50,49 @@ function ubahBentuk(sek, gtk, pd, rombel, sem){
   return out;
 }
 
+/* ---------- buku induk (SILIMA) ----------
+   Tarikan yang sama juga memperbarui tabel buku induk, guru (dibaca SILIMA), dan pembelajaran
+   (dibaca MAPPATABE'). Data lengkap siswa hanya masuk ke tabel buku induk, tidak ke tabel rapor.
+   Perbandingannya dikerjakan database; isian yang dilengkapi sekolah tidak pernah ditimpa. */
+const kelasBI = t => rapi(t).toUpperCase();
+function tingkatBI(nama){ const s = kelasBI(nama); return /\b(IX|9)\b/.test(s) ? 9 : /\b(VIII|8)\b/.test(s) ? 8 : 7; }
+function bahanBukuInduk(sek, gtk, pd, rombel){
+  const kls = {}, nama = {}, out = { siswa: pd, kelas: kls, pembelajaran: [] };
+  gtk.forEach(g => { const n = bersih(g.nama || g.nama_ptk); if (n){ if (g.ptk_id) nama[g.ptk_id] = n; if (g.ptk_terdaftar_id) nama[g.ptk_terdaftar_id] = n; } });
+  rombel.forEach(r => { if (r.ptk_id && !nama[r.ptk_id] && bersih(r.ptk_id_str)) nama[r.ptk_id] = bersih(r.ptk_id_str); });
+  rombel.forEach(r => {
+    const k = kelasBI(r.nama), t = parseInt(r.tingkat_pendidikan_id, 10) || tingkatBI(k);
+    if (String(r.jenis_rombel) === '1') (r.anggota_rombel || []).forEach(a => { kls[a.peserta_didik_id] = { kelas: k, tingkat: t, wali: bersih(r.ptk_id_str) || nama[r.ptk_id] || '' }; });
+    (r.pembelajaran || []).forEach(p => out.pembelajaran.push({ mapel: rapi(p.nama_mata_pelajaran || p.mata_pelajaran_id_str), tingkat: t, kelas: k, guru: nama[p.ptk_id] || nama[p.ptk_terdaftar_id] || '' }));
+  });
+  pd.forEach(s => { if (!kls[s.peserta_didik_id] && bersih(s.nama_rombel)) kls[s.peserta_didik_id] = { kelas: kelasBI(s.nama_rombel), tingkat: parseInt(s.tingkat_pendidikan_id, 10) || tingkatBI(s.nama_rombel), wali: '' }; });
+  out.guru = gtk.map(g => ({ ptk_id: bersih(g.ptk_id || g.ptk_terdaftar_id), nama: bersih(g.nama || g.nama_ptk), nip: bersih(g.nip), nuptk: bersih(g.nuptk), jk: /^l/i.test(bersih(g.jenis_kelamin)) ? 'L' : /^p/i.test(bersih(g.jenis_kelamin)) ? 'P' : '', tempat_lahir: bersih(g.tempat_lahir), tanggal_lahir: bersih(g.tanggal_lahir).slice(0, 10),
+    status_kepegawaian: bersih(g.status_kepegawaian_id_str || g.status_kepegawaian), jenis_ptk: bersih(g.jenis_ptk_id_str || g.jenis_ptk), pangkat_golongan: bersih(g.pangkat_golongan_terakhir || g.pangkat_golongan) }));
+  const kab = bersih(sek.kabupaten_kota), nk = kab.replace(/^(kab\.?|kabupaten|kota)\s+/i, '');
+  out.kop = { baris1: nk ? ('PEMERINTAH ' + (/^kota/i.test(kab) ? 'KOTA ' : 'KABUPATEN ') + nk).toUpperCase() : '', nama_sekolah: bersih(sek.nama), npsn: bersih(sek.npsn), nss: bersih(sek.nss), alamat: [sek.alamat_jalan, sek.desa_kelurahan, sek.kecamatan].map(bersih).filter(Boolean).join(', '),
+    kabupaten: kab, provinsi: bersih(sek.provinsi), kode_pos: bersih(sek.kode_pos), telepon: bersih(sek.nomor_telepon), email: bersih(sek.email), website: bersih(sek.website).replace(/^https?:\/\//i, '') };
+  return out;
+}
+async function tarikBukuInduk(bahan, sem){
+  let r;
+  try { r = await panggil('rpr_bi_tarik', { p_semester: sem, p_data: bahan, p_simpan: false }); }
+  catch (e){ if (/belum dipasang/i.test(e.message)) throw new Error('Data rapor tersimpan, tetapi Buku Induk belum tersambung. Jalankan 6_buku_induk.sql di Supabase, lalu Tarik data lagi.'); throw new Error('Data rapor tersimpan, tetapi Buku Induk belum diperbarui. ' + e.message); }
+  const buka = (judul, a, isi) => a.length ? h('details', { open: a.length <= 12 }, h('summary', {}, judul + ' (' + a.length + ')'), h('ul', { style: 'margin:6px 0 12px;padding-left:20px;line-height:1.5' }, a.map(isi))) : null;
+  const tulisan = v => !v ? '(kosong)' : /^\d{4}-\d\d-\d\d$/.test(v) ? tglPanjang(v) : v;
+  const banyak = r.hilang.length > 5 && r.hilang.length > r.aktif * 0.4, tetap = !r.baru.length && !r.berubah.length && !r.hilang.length;
+  if (!tetap && !await tanya('Perbarui Buku Induk juga?', [
+    h('p', {}, 'Data rapor sudah tersimpan. Ini perubahan untuk Buku Induk di SILIMA: ' + r.baru.length + ' siswa baru, ' + r.berubah.length + ' berubah, ' + r.sama + ' tetap, ' + r.hilang.length + ' tidak ditemukan.'),
+    banyak ? h('p', { class: 'merah' }, 'Banyak siswa tidak ditemukan. Pastikan data Dapodik semester ini sudah lengkap sebelum menyimpan.') : null,
+    buka('Tidak ditemukan di Dapodik, akan ditandai Perlu dikonfirmasi', r.hilang, x => h('li', {}, x.nama + (x.kelas ? ', ' + x.kelas : ''))),
+    buka('Berubah', r.berubah, x => h('li', {}, h('b', {}, x.nama), x.beda.map(b => h('div', { class: 'ket' }, b.f + ': ' + tulisan(b.l) + ' menjadi ' + tulisan(b.b))))),
+    buka('Siswa baru', r.baru, x => h('li', {}, x.nama + (x.kelas ? ', ' + x.kelas : ', belum masuk kelas'))),
+    r.kembali.length ? h('p', { class: 'ket' }, 'Masih ada di Dapodik tetapi di Buku Induk sudah lulus, pindah, atau keluar. Statusnya tidak diubah: ' + r.kembali.join(', ') + '.') : null,
+    r.kosong ? h('p', { class: 'ket' }, r.kosong + ' isian kini kosong di Dapodik. Isi lamanya di Buku Induk dipertahankan.') : null,
+    h('p', { class: 'ket' }, 'Isian yang Anda lengkapi sendiri, foto, dan nilai di Buku Induk tidak diubah.')].filter(Boolean), 'Perbarui Buku Induk')){ kabar('Data rapor tersimpan. Buku Induk tidak diubah.'); return; }
+  const s = await panggil('rpr_bi_tarik', { p_semester: sem, p_data: bahan, p_simpan: true });
+  kabar(tetap ? 'Data rapor tersimpan. Buku Induk sudah sesuai Dapodik.' : 'Data rapor dan Buku Induk tersimpan: ' + s.baru.length + ' siswa baru, ' + s.berubah.length + ' berubah, ' + s.hilang.length + ' perlu dikonfirmasi.');
+}
+
 /* ---------- membandingkan ---------- */
 const angka = v => v == null || v === '' || isNaN(+v) ? null : Math.round(+v);
 const hidup = x => String(x.soft_delete == null ? 0 : x.soft_delete) !== '1';
@@ -219,11 +262,14 @@ async function halamanDapodik(el, kirim){
     if (!ks || !x.siswa.length || !x.pembelajaran.length) throw new Error('Data semester ' + SMT(sem).nama + ' ' + SMT(sem).ta + ' di Dapodik masih kosong. Tidak ada yang diganti.');
     const lama = D.semester && D.semester.semester_id === sem ? D.siswa.length : 0;
     if (!await tanya('Simpan data ini?', [h('table', { class: 'buku-nilai' }, [['Sekolah', x.sekolah.nama], ['Semester', SMT(sem).nama + ' ' + SMT(sem).ta], ['Siswa', x.siswa.length + (lama ? ' (sebelumnya ' + lama + ')' : '')], ['Kelas', x.rombel.filter(r => r.jenis === '1').map(r => r.nama + ': ' + x.anggota.filter(a => a.rombel_id === r.rombel_id).length + ' siswa').join(', ')], x.hilang ? ['Anggota kelas dilewati', x.hilang + ', karena datanya tidak ada di daftar siswa aktif Dapodik'] : null, ['Kelas mapel pilihan', x.rombel.filter(r => r.jenis !== '1' && r.jenis !== '51').map(r => r.nama + ': ' + x.anggota.filter(a => a.rombel_id === r.rombel_id).length + ' siswa').join(', ') || 'Tidak ada'], ['Ekstrakurikuler', x.rombel.filter(r => r.jenis === '51').length], ['Pembelajaran', x.pembelajaran.length], ['Guru', x.guru.length], ['Pembelajaran tanpa guru', x.pembelajaran.filter(p => !p.ptk_id).length]].filter(Boolean).map(r => h('tr', {}, h('th', {}, r[0]), h('td', {}, r[1])))), h('p', {}, 'Nilai, TP, dan catatan yang sudah diisi tidak dihapus.')], 'Simpan')) return;
-    await kirimSimpanan(); delete x.hilang; await panggil('rpr_simpan_dapodik', { p_semester: sem, p_data: x }); semesterPilih = sem; await muat(); kabar('Data dari Dapodik tersimpan.');
+    await kirimSimpanan(); delete x.hilang; await panggil('rpr_simpan_dapodik', { p_semester: sem, p_data: x }); semesterPilih = sem; await muat();
+    /* Semester yang sudah lewat tidak boleh mengembalikan kelas siswa di Buku Induk. */
+    if (sem < semDefault()) kabar('Data dari Dapodik tersimpan. Buku Induk tidak diubah karena ini semester yang sudah lewat.');
+    else await tarikBukuInduk(bahanBukuInduk(sek, gtk, pd, rb.filter(r => !r.semester_id || String(r.semester_id) === sem)), sem);
   }) }, 'Tarik data'), inf2 = h('span', { class: 'ket' }, D.semester && D.semester.ditarik_pada ? 'Terakhir ditarik ' + new Date(D.semester.ditarik_pada).toLocaleString('id-ID') : '');
   if (!kirim) w.append(h('ol', { class: 'arus' }, ['Dapodik', 'Program ini', 'Online, diisi guru', 'Program ini', 'Dapodik'].map(x => h('li', {}, x))));
   if (!kirim) tambah(w, [langkah(1, 'Sambungkan ke Dapodik', h('details', { open: !st.adaToken }, h('summary', {}, st.adaToken ? 'Token sudah tersimpan di komputer ini' : 'Isi NPSN dan token'), h('p', { class: 'ket' }, 'Token dibuat di Dapodik, menu Pengaturan, Web Service. Token hanya disimpan di komputer ini.'), kolom('Alamat Dapodik', url), kolom('NPSN', npsn), kolom('Token Web Service', tok), b1, info)),
-    langkah(2, 'Tarik dari Dapodik, kirim ke online', h('p', { class: 'ket' }, 'Siswa, guru, kelas, ekskul, dan pembelajaran. Setelah ini guru bisa mulai mengisi.'), h('div', { class: 'alat' }, pilihan(Object.keys(ops).sort().reverse().map(s => [s, SMT(s).nama + ' ' + SMT(s).ta]), sem, v => { sem = v; }, 'Semester yang ditarik'), b2, inf2))]);
+    langkah(2, 'Tarik dari Dapodik, kirim ke online', h('p', { class: 'ket' }, 'Siswa, guru, kelas, ekskul, dan pembelajaran. Setelah itu Buku Induk di SILIMA ikut diperbarui, dan perubahannya ditampilkan dulu sebelum disimpan.'), h('div', { class: 'alat' }, pilihan(Object.keys(ops).sort().reverse().map(s => [s, SMT(s).nama + ' ' + SMT(s).ta]), sem, v => { sem = v; }, 'Semester yang ditarik'), b2, inf2))]);
   if (!kirim || !D.semester) return;
   if (!st.adaToken) w.append(h('p', { class: 'catatan' }, 'Komputer ini belum tersambung ke Dapodik. ', h('a', { href: '#dapodik' }, 'Sambungkan dulu')));
 
