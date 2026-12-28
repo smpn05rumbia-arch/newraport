@@ -374,6 +374,7 @@ LAYAR.nilai = (el, a) => {
       tps.length ? h('button', { onclick: () => { let n = 0; siswa.forEach(s => { const r = rekam('nilai', p.pemb_id, s.pd_id); if (adaNilai(r) && !r.teks && !r.tp_t.length && !r.tp_r.length){ r.tp_t = tps.map(t => t.id); ubah('nilai', p.pemb_id, s.pd_id); n++; } }); kabar(n ? n + ' siswa ditandai tercapai semua. Ubah yang perlu peningkatan.' : 'Tidak ada siswa yang TP-nya masih kosong.'); isi(); } }, 'Tandai TP kosong sebagai tercapai') : null])]);
   if (!tps.length) el.append(h('p', { class: 'catatan' }, 'Belum ada tujuan pembelajaran untuk mapel ini, jadi deskripsi belum bisa disusun otomatis. ', h('a', { href: '#tp/' + p.pemb_id }, 'Isi tujuan pembelajaran')));
   else el.append(h('details', { class: 'kunci-tp' }, h('summary', {}, 'Daftar TP dan cara menandainya'), h('p', {}, 'Ketuk TP sekali untuk ', h('b', { class: 'tk t' }, 'tercapai'), ', dua kali untuk ', h('b', { class: 'tk r' }, 'perlu peningkatan'), ', tiga kali untuk mengosongkan.'), h('ol', {}, tps.map(t => h('li', {}, t.teks)))));
+  el.append(barisFormatNilai(p, gambar));
   const badan = h('ol', { class: 'siswa' }); el.append(badan);
 
   function baris(s, i){
@@ -428,12 +429,13 @@ LAYAR.tp = (el, a) => {
   const tk = IX.rombel[p.rombel_id].tingkat, s = SMT(D.semester.semester_id);
   tambah(el, [h('div', { class: 'judul' }, h('h1', {}, 'Tujuan pembelajaran'), pilihan(pil.map(x => [x.pemb_id, 'Tingkat ' + IX.rombel[x.rombel_id].tingkat + ', ' + infoMapel(x).nama_rapor]), p.pemb_id, v => buka('tp', v), 'Mapel dan tingkat')),
     h('p', { class: 'ket' }, 'Berlaku untuk semua kelas tingkat ' + tk + ', semester ' + s.nama.toLowerCase() + '. Paling panjang 100 huruf, supaya bisa juga diimpor ke e-Rapor resmi.')]);
+  tambah(el, barisFormatTP(p, () => isi()));
   const ol = h('ol', { class: 'tp' }); el.append(ol);
   const isi = () => { kosongkan(ol); tpUntuk(p).forEach(t => {
     const ta = h('textarea', { rows: 2, maxlength: 400, onchange: () => sibuk(null, async () => { if (!rapi(ta.value)){ ta.value = t.teks; return; } await panggil('rpr_tp_ubah', { p_id: t.id, p_teks: ta.value }); t.teks = rapi(ta.value); kabar('TP tersimpan.'); }) }); ta.value = t.teks;
     const pj = h('small', { class: 'merah' }), ukur = () => { const n = rapi(ta.value).length; pj.textContent = n > 100 ? n + ' huruf. e-Rapor resmi hanya menerima 100.' : ''; }; ta.addEventListener('input', ukur); ukur();
     ol.append(h('li', {}, h('div', {}, ta, pj), h('button', { class: 'taut', onclick: async () => { if (await tanya('Hapus TP ini?', t.teks, 'Hapus', true)) await sibuk(null, async () => { await panggil('rpr_tp_hapus', { p_id: t.id }); D.tp = D.tp.filter(x => x !== t); isi(); }); } }, 'Hapus')));
-  }); if (!ol.children.length) ol.append(h('li', { class: 'kosong' }, 'Belum ada TP. Tempel dari dokumen Anda di bawah ini.')); };
+  }); if (!ol.children.length) ol.append(h('li', { class: 'kosong' }, 'Belum ada TP. Unggah format e-Rapor yang sudah berisi TP, atau tempel dari dokumen Anda di bawah ini.')); };
   const baru = h('textarea', { rows: 5, placeholder: 'Satu baris satu TP. Contoh:\nMenyajikan data dalam bentuk diagram lingkaran\nMenghitung peluang kejadian sederhana' }), btn = h('button', { class: 'utama', onclick: () => sibuk(btn, async () => {
     const t = baru.value.split('\n').map(x => rapi(x).replace(/^(\d+[.)]|[-•*])\s*/, '')).filter(Boolean); if (!t.length) throw new Error('Tulis dulu TP-nya.');
     const r = await panggil('rpr_tp_tambah', { p_mapel: p.mapel_kunci, p_tingkat: tk, p_smt: s.smt, p_teks: t });
