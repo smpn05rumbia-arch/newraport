@@ -33,11 +33,11 @@ function ubahBentuk(sek, gtk, pd, rombel, sem){
   rombel = rombel.filter(r => !r.semester_id || String(r.semester_id) === sem);
   rombel.forEach(r => { const di = {}; (r.pembelajaran || []).forEach(p => { const m = String(p.mata_pelajaran_id); if (di[m]) dobel[m] = 1; di[m] = 1; }); });
   rombel.forEach(r => {
-    const jenis = String(r.jenis_rombel); if (jenis !== '1' && jenis !== '51') return;
+    const jenis = String(r.jenis_rombel); if (jenis !== '1' && jenis !== '51' && !(r.pembelajaran || []).length) return;
     const w = gid(r.ptk_id); if (w && !ada[w] && bersih(r.ptk_id_str)){ ada[w] = 1; guru.push({ ptk_id: w, nama: bersih(r.ptk_id_str), nip: '', jenis: '' }); }
     out.rombel.push({ rombel_id: r.rombongan_belajar_id, nama: bersih(r.nama), tingkat: parseInt(r.tingkat_pendidikan_id, 10) || 0, jenis, ptk_id: w });
     (r.anggota_rombel || []).forEach(a => { if (!a.anggota_rombel_id || !a.peserta_didik_id) return; dipakai[a.peserta_didik_id] = 1; out.anggota.push({ anggota_id: a.anggota_rombel_id, rombel_id: r.rombongan_belajar_id, pd_id: a.peserta_didik_id }); });
-    if (jenis === '1') (r.pembelajaran || []).forEach(p => {
+    if (jenis !== '51') (r.pembelajaran || []).forEach(p => {
       const nama = bersih(p.nama_mata_pelajaran || p.mata_pelajaran_id_str), m = String(p.mata_pelajaran_id), u = URUT.find(x => x[0].test(nama));
       out.pembelajaran.push({ pemb_id: p.pembelajaran_id, rombel_id: r.rombongan_belajar_id, mapel_kunci: dobel[m] ? m + '#' + nama.toLowerCase().replace(/[^a-z0-9]+/g, '-') : m, mapel_dapodik: m, nama, ptk_id: gid(p.ptk_id, p.ptk_terdaftar_id), urut: u ? u[1] : 30 });
     });
@@ -59,8 +59,8 @@ async function bandingkan(r, matev, maju){
   const sem = D.semester.semester_id, hasil = [];
   for (const p of pembDi(r.rombel_id)){
     maju('Membaca ' + infoMapel(p).nama_rapor + ' ' + r.nama);
-    const sek = matev.filter(m => m.rombongan_belajar_id === r.rombel_id);
-    let calon = sek.filter(m => m.pembelajaran_id === p.pemb_id);
+    const sek = matev.filter(m => m.rombongan_belajar_id === p.rombel_id);
+    let calon = matev.filter(m => m.pembelajaran_id === p.pemb_id);
     if (!calon.length && p.mapel_kunci === p.mapel_dapodik) calon = sek.filter(m => String(m.mata_pelajaran_id).trim() === p.mapel_dapodik);
     if (calon.length > 1){ const nm = calon.filter(m => rapi(m.nm_mata_evaluasi).toLowerCase() === p.nama.toLowerCase()); if (nm.length === 1) calon = nm; }
     const x = { p, r, matev: null, baris: [], masalah: '' };
@@ -69,14 +69,16 @@ async function bandingkan(r, matev, maju){
     else if (calon.length){ x.matev = calon[0]; rows = await bacaNilai(sem, calon[0].id_evaluasi); }
     x.semua = rows;
     const per = {}; rows.forEach(n => { (per[n.anggota_rombel_id] = per[n.anggota_rombel_id] || []).push(n); });
-    siswaDi(r.rombel_id).forEach(s => {
-      const lk = IX.nilai[p.pemb_id + '|' + s.pd_id], d = per[s.anggota_id] || [], b = { s, lama: d[0] || null, nilai: adaNilai(lk) ? lk.nilai : null, ket: deskripsi(lk) };
+    siswaDi(r.rombel_id).filter(s => ikut(p, s.pd_id)).forEach(asal => {
+      const s = Object.assign({}, asal, { anggota_id: IX.ang[p.rombel_id + '|' + asal.pd_id] });
+      if (!per[s.anggota_id] && per[asal.anggota_id]) s.anggota_id = asal.anggota_id;
+      const lk = IX.nilai[p.pemb_id + '|' + s.pd_id], d = per[s.anggota_id] || [], b = { s, lama: d[0] || null, nilai: adaNilai(lk) ? lk.nilai : null };
+      b.ket = b.lama && rapi(b.lama.ket_kognitif) ? b.lama.ket_kognitif : TANDA;   // deskripsi lama di Dapodik tidak diubah
       const v = b.lama ? angka(b.lama.nilai_kognitif_angka) : null;
       if (d.length > 1) b.st = 'dobel';
       else if (b.nilai == null) b.st = v != null ? 'hanya_dapodik' : 'kosong';
-      else if (b.ket.length > BATAS || !b.ket) b.st = 'belum_lengkap';
       else if (v == null) b.st = 'baru';
-      else b.st = v === b.nilai && rapi(b.lama.ket_kognitif) === b.ket ? 'sama' : 'beda';
+      else b.st = v === b.nilai ? 'sama' : 'beda';
       x.baris.push(b);
     });
     hasil.push(x);
@@ -92,10 +94,10 @@ function periksaSah(hasil, rb, pd){
   rb.forEach(r => { K2[r.rombongan_belajar_id] = r; (r.anggota_rombel || []).forEach(a => { A2[a.anggota_rombel_id] = { pd: a.peserta_didik_id, r: r.rombongan_belajar_id }; }); (r.pembelajaran || []).forEach(p => { P2[p.pembelajaran_id] = { m: String(p.mata_pelajaran_id), r: r.rombongan_belajar_id }; }); });
   const salahKelas = [], salahSiswa = [], salahNilai = [], seragam = [], rendah = [], jauh = [];
   hasil.forEach(x => {
-    const lb = x.r.nama + ', ' + infoMapel(x.p).nama_rapor, p = P2[x.p.pemb_id], okP = K2[x.r.rombel_id] && p && p.r === x.r.rombel_id && p.m === x.p.mapel_dapodik; if (!okP) salahKelas.push(lb);
+    const lb = x.r.nama + ', ' + infoMapel(x.p).nama_rapor, p = P2[x.p.pemb_id], okP = K2[x.p.rombel_id] && p && p.r === x.p.rombel_id && p.m === x.p.mapel_dapodik; if (!okP) salahKelas.push(lb);
     const isi = x.baris.filter(b => b.nilai != null);
     isi.forEach(b => {
-      const a = A2[b.s.anggota_id], n = N2[b.s.pd_id], okS = a && a.pd === b.s.pd_id && a.r === x.r.rombel_id && n && rapi(n.nama).toLowerCase() === rapi(b.s.nama).toLowerCase() && (!b.s.nisn || bersih(n.nisn) === b.s.nisn);
+      const a = A2[b.s.anggota_id], n = N2[b.s.pd_id], okS = a && a.pd === b.s.pd_id && (a.r === x.p.rombel_id || a.r === x.r.rombel_id) && n && rapi(n.nama).toLowerCase() === rapi(b.s.nama).toLowerCase() && (!b.s.nisn || bersih(n.nisn) === b.s.nisn);
       if (!okS && salahSiswa.indexOf(x.r.nama + ', ' + b.s.nama) < 0) salahSiswa.push(x.r.nama + ', ' + b.s.nama);
       const okN = Number.isInteger(b.nilai) && b.nilai >= 0 && b.nilai <= 100; if (!okN) salahNilai.push(lb + ', ' + b.s.nama);
       if (!okP || !okS || !okN){ if (b.st !== 'sama') b.st = 'ditahan'; return; }
@@ -154,8 +156,9 @@ async function kirimKeDapodik(hasil, status, matev, maju, batal, satuSaja){
   let n = 0, beruntun = 0;
   luar: for (const w of kerja){
     const x = w.x, label = infoMapel(x.p).nama_rapor + ' ' + x.r.nama;
+    if (!x.matev) x.matev = matev.find(m => m.pembelajaran_id === x.p.pemb_id) || null;
     if (!x.matev){
-      const m = { id_evaluasi: uuid(), nm_mata_evaluasi: x.p.nama, a_dari_template: '1', no_urut: String(pembDi(x.r.rombel_id).indexOf(x.p) + 1), kkm_kognitif: '0.00', kkm_psikomotorik: '0.00', rombongan_belajar_id: x.r.rombel_id, mata_pelajaran_id: x.p.mapel_dapodik, pembelajaran_id: x.p.pemb_id, create_date: kini, last_update: kini, soft_delete: '0', last_sync: '1901-01-01 00:00:00', updater_id: pengubah };
+      const m = { id_evaluasi: uuid(), nm_mata_evaluasi: x.p.nama, a_dari_template: '1', no_urut: String(pembDi(x.r.rombel_id).indexOf(x.p) + 1), kkm_kognitif: '0.00', kkm_psikomotorik: '0.00', rombongan_belajar_id: x.p.rombel_id, mata_pelajaran_id: x.p.mapel_dapodik, pembelajaran_id: x.p.pemb_id, create_date: kini, last_update: kini, soft_delete: '0', last_sync: '1901-01-01 00:00:00', updater_id: pengubah };
       maju('Mendaftarkan ' + label, n, total);
       try { await kirimSatu('postMatevRapor?semester_id=' + sem, m); x.matev = m; matev.push(m); }
       catch (e){ lap.gagal.push(label + ': ' + e.message); n += w.b.length; continue; }
@@ -177,7 +180,7 @@ async function kirimKeDapodik(hasil, status, matev, maju, batal, satuSaja){
       maju('Memeriksa ulang ' + label, n, total);
       try {
         const per = {}; (await bacaNilai(sem, x.matev.id_evaluasi)).forEach(q => { (per[q.anggota_rombel_id] = per[q.anggota_rombel_id] || []).push(q); });
-        terkirim.forEach(b => { const q = per[b.s.anggota_id] || []; if (q.length === 1 && angka(q[0].nilai_kognitif_angka) === b.nilai && rapi(q[0].ket_kognitif) === b.ket) lap[b.lama ? 'ubah' : 'baru']++; else lap.tidakCocok.push(label + ', ' + b.s.nama); });
+        terkirim.forEach(b => { const q = per[b.s.anggota_id] || []; if (q.length === 1 && angka(q[0].nilai_kognitif_angka) === b.nilai && rapi(q[0].ket_kognitif) === rapi(b.ket)) lap[b.lama ? 'ubah' : 'baru']++; else lap.tidakCocok.push(label + ', ' + b.s.nama); });
       } catch (e){ terkirim.forEach(b => lap.tidakCocok.push(label + ', ' + b.s.nama)); }
     }
     if (lap.berhenti) break luar;
@@ -213,7 +216,7 @@ LAYAR.dapodik = async el => {
     const x = ubahBentuk(sek, gtk, pd, rb, sem), ks = x.rombel.filter(r => r.jenis === '1').length; jalan('');
     if (!ks || !x.siswa.length || !x.pembelajaran.length) throw new Error('Data semester ' + SMT(sem).nama + ' ' + SMT(sem).ta + ' di Dapodik masih kosong. Tidak ada yang diganti.');
     const lama = D.semester && D.semester.semester_id === sem ? D.siswa.length : 0;
-    if (!await tanya('Simpan data ini?', [h('table', { class: 'buku-nilai' }, [['Sekolah', x.sekolah.nama], ['Semester', SMT(sem).nama + ' ' + SMT(sem).ta], ['Siswa', x.siswa.length + (lama ? ' (sebelumnya ' + lama + ')' : '')], ['Kelas', x.rombel.filter(r => r.jenis === '1').map(r => r.nama + ': ' + x.anggota.filter(a => a.rombel_id === r.rombel_id).length + ' siswa').join(', ')], x.hilang ? ['Anggota kelas dilewati', x.hilang + ', karena datanya tidak ada di daftar siswa aktif Dapodik'] : null, ['Ekstrakurikuler', x.rombel.length - ks], ['Pembelajaran', x.pembelajaran.length], ['Guru', x.guru.length], ['Pembelajaran tanpa guru', x.pembelajaran.filter(p => !p.ptk_id).length]].filter(Boolean).map(r => h('tr', {}, h('th', {}, r[0]), h('td', {}, r[1])))), h('p', {}, 'Nilai, TP, dan catatan yang sudah diisi tidak dihapus.')], 'Simpan')) return;
+    if (!await tanya('Simpan data ini?', [h('table', { class: 'buku-nilai' }, [['Sekolah', x.sekolah.nama], ['Semester', SMT(sem).nama + ' ' + SMT(sem).ta], ['Siswa', x.siswa.length + (lama ? ' (sebelumnya ' + lama + ')' : '')], ['Kelas', x.rombel.filter(r => r.jenis === '1').map(r => r.nama + ': ' + x.anggota.filter(a => a.rombel_id === r.rombel_id).length + ' siswa').join(', ')], x.hilang ? ['Anggota kelas dilewati', x.hilang + ', karena datanya tidak ada di daftar siswa aktif Dapodik'] : null, ['Kelas mapel pilihan', x.rombel.filter(r => r.jenis !== '1' && r.jenis !== '51').map(r => r.nama + ': ' + x.anggota.filter(a => a.rombel_id === r.rombel_id).length + ' siswa').join(', ') || 'Tidak ada'], ['Ekstrakurikuler', x.rombel.filter(r => r.jenis === '51').length], ['Pembelajaran', x.pembelajaran.length], ['Guru', x.guru.length], ['Pembelajaran tanpa guru', x.pembelajaran.filter(p => !p.ptk_id).length]].filter(Boolean).map(r => h('tr', {}, h('th', {}, r[0]), h('td', {}, r[1])))), h('p', {}, 'Nilai, TP, dan catatan yang sudah diisi tidak dihapus.')], 'Simpan')) return;
     await kirimSimpanan(); delete x.hilang; await panggil('rpr_simpan_dapodik', { p_semester: sem, p_data: x }); semesterPilih = sem; await muat(); kabar('Data dari Dapodik tersimpan.');
   }) }, 'Tarik data'), inf2 = h('span', { class: 'ket' }, D.semester && D.semester.ditarik_pada ? 'Terakhir ditarik ' + new Date(D.semester.ditarik_pada).toLocaleString('id-ID') : '');
   w.append(h('ol', { class: 'arus' }, ['Dapodik', 'Program ini', 'Online, diisi guru', 'Program ini', 'Dapodik'].map(x => h('li', {}, x))));
@@ -221,14 +224,14 @@ LAYAR.dapodik = async el => {
     langkah(2, 'Tarik dari Dapodik, kirim ke online', h('p', { class: 'ket' }, 'Siswa, guru, kelas, ekskul, dan pembelajaran. Setelah ini guru bisa mulai mengisi.'), h('div', { class: 'alat' }, pilihan(Object.keys(ops).sort().reverse().map(s => [s, SMT(s).nama + ' ' + SMT(s).ta]), sem, v => { sem = v; }, 'Semester yang ditarik'), b2, inf2))]);
   if (!D.semester) return;
 
-  let hasil = [], matev = [], stop = false; const area = h('div', {}), pil = pilihan(kelas().map(r => [r.rombel_id, namaKelas(r)]).concat([['', 'Semua kelas']]), (kelas()[0] || {}).rombel_id, () => {}, 'Kelas');
+  let hasil = [], matev = [], stop = false; const area = h('div', {}), pil = pilihan([['', 'Semua kelas']].concat(kelas().map(r => [r.rombel_id, namaKelas(r)])), '', () => {}, 'Kelas');
   const prog = h('div', { class: 'maju', hidden: true }, h('progress', { max: 1, value: 0 }), h('span', {}));
   const maju = (t, n, N) => { prog.hidden = false; const p = prog.firstChild; if (N){ p.max = N; p.value = n; } else p.removeAttribute('value'); prog.lastChild.textContent = t + (N ? ' (' + n + ' dari ' + N + ')' : ''); };
   let sah = [], sudahAmbil = false; const kunciUji = 'wsl_uji_' + D.semester.semester_id, info3 = h('div', {});
   const ambilOnline = async () => {
     if (Object.keys(S.kotor).length) await kirimSimpanan(); if (Object.keys(S.kotor).length) throw new Error('Masih ada isian yang belum tersimpan. Tunggu sebentar lalu ulangi.');
     D = await panggil('rpr_muat', { p_semester: D.semester.semester_id }); susunIndeks(); sudahAmbil = true;
-    kosongkan(info3).append(h('table', { class: 'buku-nilai' }, h('thead', {}, h('tr', {}, h('th', {}, 'Kelas'), h('th', { class: 'ang' }, 'Nilai lengkap'), h('th', {}, 'Belum lengkap'))), h('tbody', {}, kelas().map(r => { const ps = pembDi(r.rombel_id), ss = siswaDi(r.rombel_id), kr = ps.map(p => [p, ss.filter(s => !lengkap(IX.nilai[p.pemb_id + '|' + s.pd_id])).length]).filter(q => q[1]); const N = ps.length * ss.length, k = kr.reduce((a, q) => a + q[1], 0); return h('tr', {}, h('th', {}, r.nama), h('td', { class: 'ang' }, (N - k) + ' dari ' + N), h('td', {}, kr.length ? kr.map(q => infoMapel(q[0]).nama_rapor + ' (' + q[1] + ')').join(', ') : 'Tidak ada')); }))), h('p', { class: 'ket' }, 'Diambil dari online ' + new Date().toLocaleTimeString('id-ID') + '. Nilai yang belum lengkap tidak ikut dikirim.'));
+    kosongkan(info3).append(h('table', { class: 'buku-nilai' }, h('thead', {}, h('tr', {}, h('th', {}, 'Kelas'), h('th', { class: 'ang' }, 'Nilai terisi'), h('th', {}, 'Belum terisi'))), h('tbody', {}, kelas().map(r => { const ps = pembDi(r.rombel_id), ss = siswaDi(r.rombel_id), kr = ps.map(p => [p, ss.filter(s => ikut(p, s.pd_id) && !adaNilai(IX.nilai[p.pemb_id + '|' + s.pd_id])).length]).filter(q => q[1]); const N = ps.reduce((a, p) => a + ss.filter(s => ikut(p, s.pd_id)).length, 0), k = kr.reduce((a, q) => a + q[1], 0); return h('tr', {}, h('th', {}, r.nama), h('td', { class: 'ang' }, (N - k) + ' dari ' + N), h('td', {}, kr.length ? kr.map(q => infoMapel(q[0]).nama_rapor + ' (' + q[1] + ')').join(', ') : 'Tidak ada')); }))), h('p', { class: 'ket' }, 'Diambil dari online ' + new Date().toLocaleTimeString('id-ID') + '. Nilai yang kosong tidak ikut dikirim.'));
   };
   const periksa = async () => {
     await ambilOnline();
@@ -238,7 +241,7 @@ LAYAR.dapodik = async el => {
   };
   const b3 = h('button', { class: 'utama', onclick: () => sibuk(b3, async () => { await ambilOnline(); bp.classList.add('utama'); b3.classList.remove('utama'); }) }, 'Ambil nilai dari online');
   const bp = h('button', { onclick: () => sibuk(bp, async () => { kosongkan(area); try { await periksa(); lukis(); } finally { prog.hidden = true; } }) }, 'Periksa data');
-  const NAMA_ST = { baru: 'belum ada di Dapodik', beda: 'berbeda', sama: 'sama', hanya_dapodik: 'hanya ada di Dapodik', belum_lengkap: 'deskripsi kosong atau kepanjangan', dobel: 'dobel di Dapodik', ditahan: 'ditahan, tidak dikirim', kosong: 'kosong di keduanya' };
+  const NAMA_ST = { baru: 'belum ada di Dapodik', beda: 'berbeda', sama: 'sama', hanya_dapodik: 'hanya ada di Dapodik', dobel: 'dobel di Dapodik', ditahan: 'ditahan, tidak dikirim', kosong: 'kosong di keduanya' };
   function lukis(lap){
     const j = {}; hasil.forEach(x => x.baris.forEach(b => { j[x.masalah ? 'masalah' : b.st] = (j[x.masalah ? 'masalah' : b.st] || 0) + 1; }));
     kosongkan(area); if (lap) area.append(lap);
@@ -252,11 +255,11 @@ LAYAR.dapodik = async el => {
       lukis(h('div', { class: 'catatan' + (l.gagal.length || l.tidakCocok.length ? ' merah' : ' hijau') }, h('b', {}, l.baru + ' nilai baru dan ' + l.ubah + ' perubahan sudah masuk Dapodik dan sudah diperiksa ulang.'), l.berhenti ? ' Pengiriman berhenti sebelum selesai.' : '', satu && baca(kunciUji) === '1' ? h('p', {}, 'Uji kirim berhasil: ' + l.contoh + '. Buka aplikasi Dapodik, menu Nilai, dan pastikan nilai itu terlihat benar. Kalau sudah, lanjutkan mengirim yang lain.') : null, l.gagal.length ? h('ul', {}, l.gagal.slice(0, 30).map(z => h('li', {}, z))) : null, l.tidakCocok.length ? h('p', {}, 'Terkirim tetapi tidak cocok saat dibaca ulang: ' + l.tidakCocok.join('; ')) : null, l.cadangan ? h('p', { class: 'kecil' }, 'Cadangan isi Dapodik sebelumnya: jembatan\\cadangan\\' + l.cadangan) : null));
     }) }, t); return b; };
     const ambil = async (btn, timpa) => sibuk(btn, async () => {
-      const st = timpa ? ['hanya_dapodik', 'beda'] : ['hanya_dapodik'], rows = []; hasil.forEach(x => { if (!x.masalah) x.baris.forEach(b => { if (st.indexOf(b.st) >= 0) rows.push({ pemb_id: x.p.pemb_id, pd_id: b.s.pd_id, nilai: angka(b.lama.nilai_kognitif_angka), teks: rapi(b.lama.ket_kognitif) }); }); });
+      const st = timpa ? ['hanya_dapodik', 'beda'] : ['hanya_dapodik'], rows = []; hasil.forEach(x => { if (!x.masalah) x.baris.forEach(b => { if (st.indexOf(b.st) >= 0) rows.push({ pemb_id: x.p.pemb_id, pd_id: b.s.pd_id, nilai: angka(b.lama.nilai_kognitif_angka), teks: bukanDeskripsi(b.lama.ket_kognitif) ? '' : rapi(b.lama.ket_kognitif) }); }); });
       if (timpa && !await tanya('Pakai nilai dari Dapodik?', j.beda + ' nilai yang diisi guru di aplikasi ini akan diganti dengan nilai Dapodik.', 'Ganti dengan nilai Dapodik', true)) return;
       const q = await panggil('rpr_ambil_nilai', { p_rows: rows, p_timpa: !!timpa }); await periksa(); prog.hidden = true; lukis(h('p', { class: 'catatan hijau' }, q.jumlah + ' nilai dari Dapodik sudah masuk ke aplikasi ini.'));
     });
-    tambah(area, [h('dl', { class: 'hitung' }, ['sama', 'baru', 'beda', 'hanya_dapodik', 'belum_lengkap', 'ditahan', 'dobel', 'masalah', 'kosong'].filter(k => j[k]).map(k => h('div', { class: 's-' + k }, h('dt', {}, k === 'masalah' ? 'perlu dirapikan' : NAMA_ST[k]), h('dd', {}, j[k])))),
+    tambah(area, [h('dl', { class: 'hitung' }, ['sama', 'baru', 'beda', 'hanya_dapodik', 'ditahan', 'dobel', 'masalah', 'kosong'].filter(k => j[k]).map(k => h('div', { class: 's-' + k }, h('dt', {}, k === 'masalah' ? 'perlu dirapikan' : NAMA_ST[k]), h('dd', {}, j[k])))),
       h('ul', { class: 'cek-sah' }, sah.map(c => h('li', { class: c.k }, c.t, c.a ? h('details', {}, h('summary', {}, 'Lihat ' + c.a.length), h('ul', {}, c.a.slice(0, 60).map(z => h('li', {}, z)))) : null))),
       h('div', { class: 'alat' }, j.hanya_dapodik ? (() => { const b = h('button', { onclick: () => ambil(b) }, 'Ambil ' + j.hanya_dapodik + ' nilai dari Dapodik'); return b; })() : null,
         !lulusUji && (j.baru || j.beda) ? tb('Uji kirim 1 nilai dulu', [j.baru ? 'baru' : 'beda'], 'Satu nilai dikirim ke Dapodik lalu dibaca ulang. Tombol kirim semua terbuka setelah uji ini berhasil.', true, true) : null,
@@ -266,12 +269,12 @@ LAYAR.dapodik = async el => {
       !j.baru && !j.beda && j.sama ? h('p', { class: 'catatan hijau' }, 'Tidak ada yang perlu dikirim.') : null,
       hasil.map(x => { const c = {}; x.baris.forEach(b => { c[b.st] = (c[b.st] || 0) + 1; }); const tampil = x.baris.filter(b => b.st !== 'sama' && b.st !== 'kosong');
         return h('details', { class: 'banding', open: !!x.masalah }, h('summary', {}, h('b', {}, x.r.nama + ', ' + infoMapel(x.p).nama_rapor), ' ', h('span', {}, x.masalah ? 'perlu dirapikan' : Object.keys(c).map(k => c[k] + ' ' + NAMA_ST[k]).join(', '))), x.masalah ? h('p', { class: 'merah' }, x.masalah) : null,
-          tampil.length ? h('div', { class: 'gulir' }, h('table', { class: 'buku-nilai' }, h('thead', {}, h('tr', {}, h('th', {}, 'Nama'), h('th', { class: 'ang' }, 'Dapodik'), h('th', { class: 'ang' }, 'Di sini'), h('th', {}, 'Keterangan'))), h('tbody', {}, tampil.map(b => { const v = b.lama ? angka(b.lama.nilai_kognitif_angka) : null; return h('tr', {}, h('th', {}, b.s.nama), h('td', { class: 'ang' }, v == null ? '-' : v), h('td', { class: 'ang' + (b.st === 'beda' && v !== b.nilai ? ' merah' : '') }, b.nilai == null ? '-' : b.nilai), h('td', {}, b.st === 'beda' && v === b.nilai ? 'angka sama, deskripsi berbeda' : NAMA_ST[b.st])); })))) : null); })]);
+          tampil.length ? h('div', { class: 'gulir' }, h('table', { class: 'buku-nilai' }, h('thead', {}, h('tr', {}, h('th', {}, 'Nama'), h('th', { class: 'ang' }, 'Dapodik'), h('th', { class: 'ang' }, 'Di sini'), h('th', {}, 'Keterangan'))), h('tbody', {}, tampil.map(b => { const v = b.lama ? angka(b.lama.nilai_kognitif_angka) : null; return h('tr', {}, h('th', {}, b.s.nama), h('td', { class: 'ang' }, v == null ? '-' : v), h('td', { class: 'ang' + (b.st === 'beda' && v !== b.nilai ? ' merah' : '') }, b.nilai == null ? '-' : b.nilai), h('td', {}, NAMA_ST[b.st])); })))) : null); })]);
   }
   const berkas = h('input', { type: 'file', accept: '.json', hidden: true, onchange: () => sibuk(bk, async () => { const f = berkas.files[0]; berkas.value = ''; if (!f) return; let c; try { c = JSON.parse(await f.text()); } catch (e){ throw new Error('File cadangan tidak bisa dibaca.'); } try { const n = await pulihkan(c, maju); if (n >= 0) kabar(n ? n + ' nilai lama sudah kembali di Dapodik.' : 'Isi Dapodik sudah sama dengan cadangan.'); kosongkan(area); } finally { prog.hidden = true; } }) });
   const bk = h('button', { onclick: () => berkas.click() }, 'Pilih file cadangan');
   tambah(w, [langkah(3, 'Ambil nilai dari online', h('p', { class: 'ket' }, 'Setelah guru selesai mengisi, ambil hasilnya ke komputer ini.'), h('div', { class: 'alat' }, b3), info3),
-    langkah(4, 'Periksa, lalu kirim ke Dapodik', h('p', { class: 'ket' }, 'Pemeriksaan hanya membaca. Tidak ada yang terkirim sebelum Anda menekan tombol kirim.'), h('div', { class: 'alat' }, pil, bp), prog, area),
+    langkah(4, 'Periksa, lalu kirim ke Dapodik', h('p', { class: 'ket' }, 'Yang dikirim hanya angka nilai akhir, sama seperti e-Rapor resmi. Deskripsi tetap untuk rapor cetak. Pemeriksaan hanya membaca, tidak ada yang terkirim sebelum Anda menekan tombol kirim.'), h('div', { class: 'alat' }, pil, bp), prog, area),
     h('details', { class: 'riwayat' }, h('summary', {}, 'Kembalikan nilai lama dari cadangan'), h('p', { class: 'ket' }, 'Setiap pengiriman membuat cadangan di folder jembatan\\cadangan. Pakai ini kalau nilai yang terlanjur diganti ternyata salah.'), bk, berkas)]);
   panggil('rpr_log_daftar').then(l => { if (l.length && w.isConnected) w.append(h('details', { class: 'riwayat' }, h('summary', {}, 'Riwayat'), h('ul', {}, l.map(x => h('li', {}, new Date(x.waktu).toLocaleString('id-ID') + ', ' + x.oleh + ': ' + x.aksi + (x.rinci.baru != null ? ' (' + x.rinci.baru + ' baru, ' + x.rinci.diperbarui + ' diperbarui, ' + x.rinci.gagal + ' gagal)' : x.rinci.jumlah != null ? ' (' + x.rinci.jumlah + ' nilai)' : '')))))); }).catch(() => {});
 };
