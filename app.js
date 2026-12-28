@@ -140,7 +140,7 @@ function potongTP(t){
 }
 const gabung = a => a.length < 2 ? a.join('') : a.length === 2 ? a.join(' dan ') : a.slice(0, -1).join(', ') + ', dan ' + a[a.length - 1];
 function susunKalimat(t, r){
-  return [t.length ? 'Mencapai kompetensi dengan sangat baik dalam hal ' + gabung(t) + '.' : '', r.length ? 'Perlu peningkatan dalam hal ' + gabung(r) + '.' : ''].filter(Boolean).join(' ');
+  return [t.length ? 'Mencapai Kompetensi dengan sangat baik dalam hal ' + gabung(t) + '.' : '', r.length ? 'Perlu peningkatan dalam hal ' + gabung(r) + '.' : ''].filter(Boolean).join(' ');
 }
 function deskripsi(n){
   if (!n) return '';
@@ -741,77 +741,163 @@ LAYAR.cetak = (el, a) => {
   if (!D.sekolah.kepsek) pengaturan.push('nama kepala sekolah'); if (!D.sekolah.kota) pengaturan.push('tempat penandatanganan'); if (!D.semester.tanggal_rapor) pengaturan.push('tanggal rapor');
   const BAGIAN = ['Sampul', 'Data sekolah', 'Identitas siswa', 'Keterangan pindah', 'Nilai rapor'];
   const c = BAGIAN.map((x, i) => h('input', { type: 'checkbox', checked: i === 4 })), kertas = pilihan([['A4', 'A4'], ['F4', 'F4 (folio)']], baca('wsl_kertas') || 'A4', v => tulis('wsl_kertas', v), 'Kertas'), awal = h('input', { class: 'angka', inputmode: 'numeric', value: 1 });
+  const tata = Object.assign({}, TATA), simpanTata = () => tulis('wsl_tata', JSON.stringify(tata)); try { Object.assign(tata, JSON.parse(baca('wsl_tata') || '{}')); } catch (e){}
+  const mg = ['atas', 'bawah', 'kiri'].map(k => h('input', { class: 'angka', inputmode: 'decimal', value: String(tata[k]).replace('.', ','), 'aria-label': 'Margin ' + k + ' (mm)', onchange: e => { const v = parseFloat(e.target.value.replace(',', '.')), b = BATAS_TEPI[k]; tata[k] = isNaN(v) ? TATA[k] : Math.min(b[1], Math.max(b[0], Math.round(v * 2) / 2)); e.target.value = String(tata[k]).replace('.', ','); simpanTata(); } }));
+  const satu = h('input', { type: 'checkbox', checked: tata.satukan, onchange: e => { tata.satukan = e.target.checked; simpanTata(); } });
   let pilih = '';
   const lihat = async () => {
     const w = kosongkan($('#cetak')); if (!c.some(x => x.checked)){ kabar('Pilih halaman yang mau dicetak.', true); return; }
-    ukuranKertas(kertas.value); document.body.classList.add('pratinjau'); window.scrollTo(0, 0);
+    ukuranKertas(kertas.value, tata); document.body.classList.add('pratinjau'); window.scrollTo(0, 0);
     w.append(h('div', { class: 'bilah' }, h('button', { onclick: () => { document.body.classList.remove('pratinjau'); kosongkan(w); } }, 'Kembali'), h('button', { class: 'utama', onclick: () => window.print() }, 'Cetak atau simpan PDF')));
     if (document.fonts && document.fonts.load) await Promise.all([document.fonts.load('10px Rapor'), document.fonts.load('bold 10px Rapor')]).catch(() => {});
-    for (const s of siswa.filter(q => !pilih || q.pd_id === pilih)){ if (c[0].checked) w.append(halSampul(s)); if (c[1].checked) w.append(halSekolah()); if (c[2].checked) w.append(halIdentitas(s)); if (c[3].checked) w.append(halKeluar(), halMasuk()); if (c[4].checked) halNilai(w, s, r, ps, +awal.value || 1); }
+    const pisah = []; for (const s of siswa.filter(q => !pilih || q.pd_id === pilih)){ if (c[0].checked) w.append(halSampul(s)); if (c[1].checked) w.append(halSekolah()); if (c[2].checked) w.append(halIdentitas(s)); if (c[3].checked) w.append(halKeluar(), halMasuk()); if (c[4].checked && !halNilai(w, s, r, ps, +awal.value || 1) && tata.satukan) pisah.push(s.nama); }
+    if (pisah.length) kabar('Tanda tangan ' + pisah.length + ' siswa tidak muat sehalaman dengan nilai. Kecilkan margin atas atau bawah.', true);
     await Promise.all([].map.call(w.querySelectorAll('img'), i => i.complete ? 0 : new Promise(k => { i.addEventListener('load', k); i.addEventListener('error', k); })));
   };
   tambah(el, [h('div', { class: 'judul' }, h('h1', {}, 'Cetak rapor'), ks.length > 1 ? pilihan(ks.map(x => [x.rombel_id, x.nama]), r.rombel_id, v => buka('cetak', v), 'Kelas') : null),
     pengaturan.length ? h('p', { class: 'catatan' }, 'Belum diisi: ' + gabung(pengaturan) + '. ', operator() ? h('a', { href: '#atur' }, 'Isi di Pengaturan') : 'Minta operator mengisinya.') : null,
     kurang.length ? h('details', { class: 'catatan' }, h('summary', {}, kurang.length + ' siswa belum lengkap nilainya'), h('ul', {}, kurang.map(x => h('li', {}, h('b', {}, x[0].nama), ': ', x[1].join(', '))))) : h('p', { class: 'catatan hijau' }, 'Nilai semua siswa di kelas ini sudah lengkap.'),
-    h('div', { class: 'tambah' }, kolom('Siswa', pilihan([['', 'Semua siswa (' + siswa.length + ')']].concat(siswa.map(s => [s.pd_id, s.nama])), '', v => { pilih = v; }, 'Siswa')), h('div', { class: 'ceklis' }, BAGIAN.map((x, i) => h('label', {}, c[i], ' ', x))), h('div', { class: 'alat' }, kolom('Kertas', kertas), kolom('Halaman pertama', awal)), h('button', { class: 'utama', onclick: e => sibuk(e.currentTarget, lihat) }, 'Lihat rapor'), h('p', { class: 'ket' }, 'Di jendela cetak browser, samakan ukuran kertasnya dan matikan pilihan Header dan footer.'))]);
+    h('div', { class: 'tambah' }, kolom('Siswa', pilihan([['', 'Semua siswa (' + siswa.length + ')']].concat(siswa.map(s => [s.pd_id, s.nama])), '', v => { pilih = v; }, 'Siswa')), h('div', { class: 'ceklis' }, BAGIAN.map((x, i) => h('label', {}, c[i], ' ', x))), h('div', { class: 'alat' }, kolom('Kertas', kertas), kolom('Halaman pertama', awal)), h('div', { class: 'alat' }, kolom('Margin atas (mm)', mg[0]), kolom('Margin bawah (mm)', mg[1]), kolom('Margin kiri (mm)', mg[2]), h('button', { type: 'button', onclick: () => { ['atas', 'bawah', 'kiri'].forEach((k, i) => { tata[k] = TATA[k]; mg[i].value = TATA[k]; }); simpanTata(); } }, 'Kembalikan ke ukuran e-Rapor')), h('div', { class: 'ceklis' }, h('label', {}, satu, ' Tanda tangan harus sehalaman dengan nilai')), h('button', { class: 'utama', onclick: e => sibuk(e.currentTarget, lihat) }, 'Lihat rapor'), h('p', { class: 'ket' }, 'Di jendela cetak browser, samakan ukuran kertasnya, pilih margin Tidak ada, dan matikan Header dan footer. Jarak tepinya sudah diatur di sini.'))]);
 };
-function ukuranKertas(k){
+/* Margin dalam mm. Angka awalnya jarak tepi pada PDF e-Rapor; mengubahnya menggeser semua isi halaman. */
+const TATA = { atas: 6, bawah: 7, kiri: 10, satukan: true }, BATAS_TEPI = { atas: [0, 30], bawah: [0, 40], kiri: [3, 15] };
+let LEBAR = 210, TINGGI = 297, TEPI = TATA;
+function ukuranKertas(k, tata){
+  TEPI = tata || TATA;
+  LEBAR = k === 'F4' ? 215 : 210; TINGGI = k === 'F4' ? 330 : 297;
   let st = $('#kertas'); if (!st){ st = h('style', { id: 'kertas' }); document.head.append(st); }
-  const u = k === 'F4' ? ['215mm', '330mm'] : ['210mm', '297mm']; st.textContent = '@page{size:' + u.join(' ') + ';margin:0}:root{--lebar:' + u[0] + ';--tinggi:' + u[1] + '}';
+  const u = k === 'F4' ? ['215mm', '330mm'] : ['210mm', '297mm']; st.textContent = '@page{size:' + u.join(' ') + ';margin:0}:root{--lebar:' + u[0] + ';--tinggi:' + u[1] + ';--geser-x:' + (TEPI.kiri - TATA.kiri) + 'mm;--geser-y:' + (TEPI.atas - TATA.atas) + 'mm}';
 }
 const gbr = (src, alt) => { const i = h('img', { src, alt }); i.onerror = () => i.remove(); return i; };
-const titik = '......................................';
-function ttdNama(nama, nip){ return [h('p', { class: 'nama' }, h('u', {}, nama || titik)), nip == null ? null : h('p', {}, 'NIP  ' + (nip || '-'))]; }
-const tempatTanggal = t => (D.sekolah.kota || '....................') + ', ' + (tglPanjang(t) || '....................');
+/* Semua angka di bawah ini diukur dari PDF e-Rapor SMP resmi (A4, milimeter dari sudut kiri atas):
+   hurufnya DejaVu Sans Condensed, garis 0,2 mm, dan arsiran judul #f8f8ff. y selalu garis dasar huruf.
+   Halaman digambar sebagai SVG (1 satuan = 0,1 mm, supaya browser tidak membulatkan ukuran huruf) dan baris dipotong memakai lebar huruf dari font-nya sendiri (LH: huruf 32-255,
+   seperseribu ukuran huruf), jadi hasilnya sama di semua browser dan sama dengan cara e-Rapor memotong baris. */
+const LH = ['11e16819e2f223c3572be0f715f15f1c22f211e14511e12f23c23c23c23c23c23c23c23c23c23c12f12f2f22f22f21de3842672692742b52382062b92a510910924e1f53082a12c421e2c427123b22529326737a26822526815f12f15f2f21c21c222723b1ef23b22a13c23b23a0fa0fa2090fa36c23a22623b23b1721d516123a2142e02142141d823c12f23c2f200000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000011e16823c23c23c23c12f1c21c23841a82262f21453841c21c22f21681681c223c23c11e1c21681a82263683683681de26726726726726726736c2742382382382381091091091092b92a12c42c42c42c42c42f22c42932932932932252202372272272272272272273731ef22a22a22a22a0fa0fa0fa0fa22623a2262262262262262f222623a23a23a23a21423b214', '13919a1d52f227238531111319b19b1d62f21561761561492722722722722722722722722722721681682f22f22f220a3842b82ae2942eb2672672e22f114e14e2b923d3802f12fd2932fd2b52882662da2b83e12b628b28c19b14919b2f21c21c225f2842152842621872842811341342561343aa28126a2842841bc2181ae28124a33f24424a20b2811492812f200000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000013919a27227223c2721491c21c23841fb2452f21763841c21c22f218a18a1c229623c1561c218a1fb2453a43a43a420a2b82b82b82b82b82b83d029426726726726714e14e14e14e2f22f12fd2fd2fd2fd2fd2f22fd2da2da2da2da28b29828725f25f25f25f25f25f3af21526226226226213413413413426a28126a26a26a26a26a2f226a28128128128124a28424a'], LHX = { '–': [450, 450], '—': [900, 900], '‘': [286, 342], '’': [286, 342], '‚': [286, 342], '‛': [286, 342], '“': [466, 591], '”': [466, 591], '•': [531, 575], '…': [900, 900] };
+function lebarTeks(t, pt, b){ let n = 0; for (const c of String(t)){ const k = c.charCodeAt(0) - 32; n += k >= 0 && k < 224 ? parseInt(LH[b ? 1 : 0].substr(k * 3, 3), 16) || 600 : (LHX[c] || [600, 700])[b ? 1 : 0]; } return n / 1000 * pt * 0.352778; }
+const sv = (tag, a, isi) => { const e = document.createElementNS('http://www.w3.org/2000/svg', tag); Object.keys(a).forEach(k => { if (a[k] != null) e.setAttribute(k, typeof a[k] === 'number' ? Math.round(a[k] * 1000) / 1000 : a[k]); }); if (isi != null) e.textContent = isi; return e; };
+/* o: b tebal, u garis bawah, c rata tengah, r rata kanan, k huruf kaki halaman, ws tambahan spasi antarkata (rata kiri-kanan) */
+function tl(x, y, pt, teks, o){
+  o = o || {}; teks = teks == null ? '' : String(teks); const l = o.k ? teks.length * 0.6 * pt * 0.352778 : lebarTeks(teks, pt, o.b), x0 = o.c ? x - l / 2 : o.r ? x - l : x;
+  const e = sv('text', { x: x0 * 10, y: y * 10, 'font-size': pt * 3.52778, class: (o.b ? 'b' : '') + (o.k ? ' kaki' : '') || null }, o.ws ? null : teks);
+  if (o.ws){ let xx = x0; teks.split(' ').forEach((k, i, z) => { const kt2 = k + (i < z.length - 1 ? ' ' : ''); e.append(sv('tspan', { x: xx * 10 }, kt2)); xx += lebarTeks(kt2, pt, o.b) + o.ws; }); }
+  return o.u ? [e, sv('rect', { x: x0 * 10, y: y * 10 + 0.221 * pt, width: l * 10, height: 0.157 * pt })] : e;
+}
+const kt = (x, y, w, t, isi) => sv('rect', { x: x * 10, y: y * 10, width: w * 10, height: t * 10, class: isi ? 'kt arsir' : 'kt' });
+const grs = (x0, x1, y) => sv('line', { x1: x0 * 10, x2: x1 * 10, y1: y * 10, y2: y * 10, class: 'kt' });
+/* Memotong teks menjadi baris selebar w. Tiap unsur isi adalah satu alinea. */
+function potongBaris(isi, w, pt, b){
+  const out = [];
+  isi.forEach(al => {
+    let br = ''; const kata = String(al || '').split(' ');
+    kata.forEach((k, i) => {
+      const coba = i ? br + ' ' + k : k; if (!i || lebarTeks(coba, pt, b) <= w){ br = coba; } else { out.push({ t: br, penuh: true }); br = k; }
+      while (lebarTeks(br, pt, b) > w && br.indexOf(' ') < 0){ let n = br.length - 1; while (n > 1 && lebarTeks(br.slice(0, n), pt, b) > w) n--; out.push({ t: br.slice(0, n), penuh: false }); br = br.slice(n); }
+    });
+    out.push({ t: br, penuh: false });
+  });
+  return out;
+}
+/* Menggambar baris-baris itu mulai garis dasar y. rata = rata kiri-kanan kecuali baris terakhir alinea. */
+const tulisBaris = (br, x, y, w, pt, jarak, rata) => br.map((b, i) => { if (!b.t) return null; const n = b.t.split(' ').length - 1; return tl(x, y + i * jarak, pt, b.t, { ws: rata && b.penuh && n ? (w - lebarTeks(b.t, pt)) / n : 0 }); });
+const kertasBaru = (...isi) => { const g = sv('svg', { viewBox: ((210 - LEBAR) * 5 - (TEPI.kiri - TATA.kiri) * 10) + ' ' + (TATA.atas - TEPI.atas) * 10 + ' ' + LEBAR * 10 + ' ' + TINGGI * 10 }); tambah(g, isi); return h('section', { class: 'hal' }, g); };
+const tgl2 = t => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(t || ''); return m ? m[3] + ' ' + BULAN[m[2] - 1] + ' ' + m[1] : ''; };
+const tempatTanggal = t => (D.sekolah.kota || '....................') + ', ' + (tgl2(t) || '....................');
+const titik = n => new Array(n + 1).join('.');
+
+/* Isian yang lebih panjang dari barisnya dikecilkan hurufnya supaya tidak keluar kertas. */
+const muatHuruf = (teks, pt, w, b) => Math.min(pt, pt * w / (lebarTeks(teks == null ? '' : teks, pt, b) || 1));
 function halSampul(s){
-  return h('section', { class: 'hal h-sampul' }, h('div', { class: 'lambang' }, gbr('logo-pemda.png', 'Logo pemerintah daerah')), h('h2', {}, 'SEKOLAH MENENGAH PERTAMA', h('br'), '( SMP )'), h('div', { class: 'lambang' }, gbr(K.LOGO, 'Logo sekolah')),
-    h('div', {}, h('b', {}, 'Nama Peserta Didik'), h('p', { class: 'kotak' }, s.nama), h('b', {}, 'NISN / NIS'), h('p', { class: 'kotak kecil2' }, (s.nisn || '-') + ' / ' + (s.nis || '-'))), h('h2', {}, 'KEMENTERIAN PENDIDIKAN DASAR DAN MENENGAH', h('br'), 'REPUBLIK INDONESIA'));
+  const lk = Math.min(196, Math.max(120, s.nama.length * 4.5));
+  const g = (src, alt, y) => h('div', { class: 'lambang', style: 'top:' + y + 'mm' }, gbr(src, alt)), t = (y, pt, teks) => tl(105, y, pt, teks, { b: 1, c: 1 });
+  const hal = kertasBaru(t(85.12, 20, 'SEKOLAH MENENGAH PERTAMA'), t(95.12, 20, '( SMP )'),
+    t(178.69, 16, 'Nama Peserta Didik'), kt(105 - lk / 2, 182, lk, 10), t(188.69, muatHuruf(s.nama, 16, 190, 1), s.nama), t(208.69, 16, 'NISN / NIS'), kt(45, 212, 120, 12), t(219.69, 16, (s.nisn || '-') + ' / ' + (s.nis || '-')),
+    t(245.41, 18, 'KEMENTERIAN PENDIDIKAN DASAR DAN MENENGAH'), t(256.9, 18, 'REPUBLIK INDONESIA'));
+  hal.append(g('logo-pemda.png', 'Logo pemerintah daerah', 20), g(K.LOGO, 'Logo sekolah', 110)); return hal;
 }
 function halSekolah(){
-  const q = D.sekolah, br = [['Nama Sekolah', q.nama], ['NPSN', q.npsn], ['NIS/NSS/NDS', '-'], ['Alamat Sekolah', q.alamat], ['Kelurahan / Desa', q.desa], ['Kecamatan', q.kecamatan], ['Kota/Kabupaten', q.kabupaten], ['Provinsi', q.provinsi], ['Website', q.website], ['E-mail', q.email]];
-  return h('section', { class: 'hal h-id' }, h('h2', {}, 'SEKOLAH MENENGAH PERTAMA', h('br'), '( SMP )'), h('table', { class: 'id lega' }, br.map(x => h('tr', {}, h('td', {}, x[0]), h('td', {}, ':'), h('td', {}, x[1] || '-')))));
+  const q = D.sekolah, br = [[50.38, 'Nama Sekolah', q.nama], [59.38, 'NPSN', q.npsn], [69.38, 'NIS/NSS/NDS', '-'], [79.38, 'Alamat Sekolah', q.alamat], [88.38, 'Kelurahan / Desa', q.desa], [98.38, 'Kecamatan', q.kecamatan], [108.38, 'Kota/Kabupaten', q.kabupaten], [118.38, 'Provinsi', q.provinsi], [128.38, 'Website', q.website], [138.38, 'E-mail', q.email]];
+  return kertasBaru(tl(105, 25.69, 16, 'SEKOLAH MENENGAH PERTAMA', { b: 1, c: 1 }), tl(105, 33.69, 16, '( SMP )', { b: 1, c: 1 }), ...br.map(x => [tl(31, x[0], 13, x[1]), tl(71, x[0], 13, ':'), tl(76, x[0], muatHuruf(x[2], 13, 124), x[2] || '-')]));
 }
 function halIdentitas(s){
   const b = s.biodata || {}, jk = s.jk === 'L' ? 'Laki-Laki' : s.jk === 'P' ? 'Perempuan' : '';
-  const br = [['1.', 'Nama Lengkap Peserta Didik', s.nama], ['2.', 'Nomor Induk/NISN', (s.nis || '-') + ' / ' + (s.nisn || '-')], ['3.', 'Tempat, Tanggal Lahir', [b.tempat_lahir, tglPanjang(b.tanggal_lahir)].filter(Boolean).join(', ')], ['4.', 'Jenis Kelamin', jk], ['5.', 'Agama', b.agama], ['6.', 'Status dalam Keluarga', b.status_keluarga], ['7.', 'Anak ke', b.anak_ke], ['8.', 'Alamat Peserta Didik', b.alamat], ['9.', 'Nomor Telepon Rumah', b.telepon], ['10.', 'Sekolah Asal', b.sekolah_asal],
-    ['11.', 'Diterima di sekolah ini', ''], ['', 'Di kelas', b.kelas_masuk], ['', 'Pada tanggal', tglPanjang(b.tanggal_masuk)], ['12.', 'Nama Orang Tua', null], ['', 'a. Ayah', b.ayah], ['', 'b. Ibu', b.ibu], ['13.', 'Alamat Orang Tua', b.alamat], ['', 'Nomor Telepon Rumah', b.telepon], ['14.', 'Pekerjaan Orang Tua', null], ['', 'a. Ayah', b.kerja_ayah], ['', 'b. Ibu', b.kerja_ibu], ['15.', 'Nama Wali Siswa', b.wali], ['16.', 'Alamat Wali Peserta Didik', ''], ['', 'Nomor Telepon Rumah', ''], ['17.', 'Pekerjaan Wali Peserta Didik', b.kerja_wali]];
-  return h('section', { class: 'hal h-id' }, h('h2', {}, 'IDENTITAS PESERTA DIDIK'), h('table', { class: 'id' }, br.map(x => h('tr', {}, h('td', {}, x[0]), h('td', {}, x[1]), h('td', {}, x[2] === null ? '' : ':'), h('td', {}, x[2] || '')))), h('div', { class: 'kaki-id' }, h('div', { class: 'foto' }, 'Pas foto', h('br'), '3 x 4'), h('div', {}, h('p', {}, tempatTanggal(b.tanggal_masuk || D.semester.tanggal_rapor)), h('p', {}, 'Kepala Sekolah'), ttdNama(D.sekolah.kepsek, D.sekolah.kepsek_nip || ''))));
+  const br = [[40.66, '1.', 'Nama Lengkap Peserta Didik', s.nama], [47.66, '2.', 'Nomor Induk/NISN', (s.nis || '-') + ' / ' + (s.nisn || '-')], [54.66, '3.', 'Tempat ,Tanggal Lahir', [b.tempat_lahir, tgl2(b.tanggal_lahir)].filter(Boolean).join(', ')], [61.66, '4.', 'Jenis Kelamin', jk], [68.66, '5.', 'Agama', b.agama], [75.66, '6.', 'Status dalam Keluarga', b.status_keluarga], [82.66, '7.', 'Anak ke', b.anak_ke], [89.16, '8.', 'Alamat Peserta Didik', b.alamat], [96.66, '9.', 'Nomor Telepon Rumah', b.telepon], [103.66, '10.', 'Sekolah Asal', b.sekolah_asal],
+    [110.66, '11.', 'Diterima di sekolah ini', ''], [117.66, '', 'Di kelas', b.kelas_masuk], [124.66, '', 'Pada tanggal', tgl2(b.tanggal_masuk)], [131.66, '12.', 'Nama Orang Tua', null], [138.66, '', 'a. Ayah', b.ayah], [145.66, '', 'b. Ibu', b.ibu], [152.16, '13.', 'Alamat Orang Tua', b.alamat], [159.66, '', 'Nomor Telepon Rumah', ''], [166.66, '14.', 'Pekerjaan Orang Tua :', null], [173.66, '', 'a. Ayah', b.kerja_ayah], [180.66, '', 'b. Ibu', b.kerja_ibu], [187.66, '15.', 'Nama Wali Siswa', b.wali], [194.16, '16.', 'Alamat Wali Peserta Didik', ''], [207.66, '', 'Nomor Telepon Rumah', ''], [214.66, '17.', 'Pekerjaan Wali Peserta Didik', b.kerja_wali]];
+  const foto = sv('g', { fill: '#a6a6a6', transform: 'scale(10) translate(66.5 226)' }); foto.append(sv('ellipse', { cx: 15, cy: 11.5, rx: 5.5, ry: 7.2 }), sv('path', { d: 'M11.500 15h7v5.500c1.500 2.500 7 3.500 11.500 5V40H0V25.500c4.500-1.500 10-2.500 11.500-5z' }));
+  return kertasBaru(tl(105, 25.38, 13, 'IDENTITAS PESERTA DIDIK', { b: 1, c: 1 }), ...br.map(x => [x[1] ? tl(21, x[0], 11, x[1]) : null, tl(31, x[0], 11, x[2]), x[3] === null ? null : tl(86, x[0], 11, ':'), x[3] ? isian(91, x[0], x[3]) : null]),
+    foto, tl(115, 231.16, 11, tempatTanggal(b.tanggal_masuk || D.semester.tanggal_rapor)), tl(115, 235.16, 11, 'Kepala Sekolah'), tl(115, 258.06, 10, D.sekolah.kepsek || titik(38), { b: 1, u: 1 }), tl(115, 262.06, 10, 'NIP. ' + (D.sekolah.kepsek_nip || '-'), { b: 1 }));
 }
-const namaKosong = () => h('p', { class: 'nama-kosong' }, 'Nama Peserta Didik   :   ................................................');
+/* Isian identitas: satu baris, atau dua baris huruf 8 kalau terlalu panjang (biasanya alamat). */
+function isian(x, y, teks){
+  const pt = muatHuruf(teks, 11, 109); if (pt >= 8.5) return tl(x, y, pt, teks);
+  const br = potongBaris([teks], 109, 8), dua = br.length > 2 ? [br[0].t, br.slice(1).map(b => b.t).join(' ')] : br.map(b => b.t);
+  return dua.map((t, i) => tl(x, y - 1.4 + i * 3.2, muatHuruf(t, 8, 109), t));
+}
+const namaKosong = y => [tl(21, y, 11, 'Nama Peserta Didik'), tl(61, y, 11, ':'), tl(66, y, 11, titik(51))];
 function halKeluar(){
-  const ttd = () => h('td', {}, h('p', {}, '..........................,...........'), h('p', {}, 'Kepala Sekolah,'), h('p', { class: 'grs' }), h('p', {}, 'NIP.'), h('p', {}, 'Orang Tua/Wali,'), h('p', { class: 'grs' }));
-  return h('section', { class: 'hal h-id' }, h('h2', {}, 'KETERANGAN PINDAH SEKOLAH'), namaKosong(), h('table', { class: 'garis pindah' }, h('thead', {}, h('tr', {}, h('th', { colspan: 4 }, 'KELUAR')), h('tr', {}, ['Tanggal', 'Kelas yang ditinggalkan', 'Sebab-sebab Keluar atau Atas Permintaan (Tertulis)', 'Tanda Tangan Kepala Sekolah, Stempel Sekolah, dan Tanda Tangan Orang Tua/Wali'].map(x => h('th', {}, x)))), h('tbody', {}, [1, 2, 3].map(() => h('tr', {}, h('td'), h('td'), h('td'), ttd())))));
+  const J = (x, ys, a) => a.map((t, i) => tl(x, ys + i * 6, 11, t, { b: 1, c: 1 })), kolom = [[20, 25], [45, 30], [75, 50], [125, 65]];
+  return kertasBaru(tl(105, 25.38, 13, 'KETERANGAN PINDAH SEKOLAH', { b: 1, c: 1 }), namaKosong(38.16), kt(20, 46, 170, 8, 1), tl(105, 51.16, 11, 'KELUAR', { b: 1, c: 1 }), ...kolom.map(k => kt(k[0], 54, k[1], 21, 1)),
+    J(32.5, 65.66, ['Tanggal']), J(60, 61.16, ['Kelas yang', 'ditinggalkan']), J(100, 58.16, ['Sebab-sebab Keluar', 'atau Atas Permintaan', '(Tertulis)']), J(157.5, 58.16, ['Tanda Tangan Kepala Sekolah,', 'Stempel Sekolah, dan Tanda', 'Tangan Orang Tua/Wali']),
+    ...[75, 138, 201].map((y, i) => [kolom.map(k => kt(k[0], y, k[1], 63)), tl(i ? 131 : 130, y + 6.16, 11, titik(29) + ',' + titik(11)), tl(130, y + 12.16, 11, 'Kepala Sekolah,'), tl(130, y + 30.16, 11, titik(54), { u: 1 }), tl(130, y + 36.16, 11, 'NIP.'), tl(130, y + 44.16, 11, 'Orang Tua/Wali,'), tl(130, y + 59.16, 11, titik(54), { u: 1 })]));
 }
 function halMasuk(){
-  const it = [['1.', 'Nama Siswa', 1], ['2.', 'Nomor Induk', 1], ['3.', 'Nama Sekolah', 1], ['4.', 'Masuk di Sekolah ini:', 0], ['', 'a. Tanggal', 1], ['', 'b. Di Kelas', 1], ['5.', 'Tahun Ajaran', 1]];
-  return h('section', { class: 'hal h-id' }, h('h2', {}, 'KETERANGAN PINDAH SEKOLAH'), namaKosong(), h('table', { class: 'garis pindah masuk' }, h('thead', {}, h('tr', {}, h('th', {}, 'NO'), h('th', { colspan: 3 }, 'MASUK'))), h('tbody', {}, [1, 2, 3].map(() => h('tr', {}, h('td', {}, it.map(x => h('p', {}, x[0] || '\u00a0'))), h('td', {}, it.map(x => h('p', {}, x[1]))), h('td', {}, it.map(x => h('p', {}, x[2] ? '______________________' : '\u00a0'))), h('td', {}, h('p', {}, '..........................,...........'), h('p', {}, 'Kepala Sekolah,'), h('p', { class: 'grs' }), h('p', {}, 'NIP.')))))));
+  const it = [[9.16, '1.', 'Nama Siswa', 1], [17.66, '2.', 'Nomor Induk', 1], [25.16, '3.', 'Nama Sekolah', 1], [32.66, '4.', 'Masuk di Sekolah ini:', 0], [39.66, '', 'a. Tanggal', 1], [46.66, '', 'b. Di Kelas', 1], [54.16, '5.', 'Tahun Ajaran', 1]], kolom = [[20, 10], [30, 53], [83, 53], [136, 54]];
+  return kertasBaru(tl(105, 25.38, 13, 'KETERANGAN PINDAH SEKOLAH', { b: 1, c: 1 }), namaKosong(40.66), kt(20, 50, 10, 8), kt(30, 50, 160, 8, 1), tl(25, 55.27, 12, 'NO', { b: 1, c: 1 }), tl(110, 55.27, 12, 'MASUK', { b: 1, c: 1 }),
+    ...[58, 123, 188].map(y => [kolom.map(k => kt(k[0], y, k[1], 65)), it.map(x => [x[1] ? tl(23.34, y + x[0], 11, x[1]) : null, tl(32.11, y + x[0], 11, x[2]), x[3] ? tl(85.11, y + x[0], 11, '______________________') : null]), tl(138.11, y + 9.16, 11, titik(28) + ',' + titik(11)), tl(138.11, y + 17.66, 11, 'Kepala Sekolah,'), tl(138.11, y + 46.66, 11, titik(28) + ',' + titik(11), { u: 1 }), tl(138.11, y + 53.16, 11, 'NIP.')]));
 }
-/* Halaman nilai dibagi sendiri per lembar, supaya identitas dan nomor halaman ada di setiap lembar seperti rapor resmi. */
+/* Halaman nilai disusun dan dibagi sendiri per lembar, dengan aturan pindah halaman yang sama dengan e-Rapor. */
 function halNilai(w, s, r, ps, awal){
-  const t = SMT(D.semester.semester_id), wl = IX.walas[r.rombel_id + '|' + s.pd_id] || {}, fase = r.tingkat >= 7 && r.tingkat <= 9 ? 'D' : '-'; let no = awal, isi;
-  const d2 = (a, b) => h('tr', {}, h('td', {}, a), h('td', {}, ':'), h('td', {}, b || '-'));
-  const lembar = () => { isi = h('div', { class: 'isi' }); w.append(h('section', { class: 'hal h-nilai' }, h('div', { class: 'kepala' }, h('table', {}, d2('Nama Murid', s.nama), d2('NIS/NISN', (s.nis || '-') + ' / ' + (s.nisn || '-')), d2('Sekolah', D.sekolah.nama), d2('Alamat', D.sekolah.alamat)), h('table', {}, d2('Kelas', r.nama), d2('Fase', fase), d2('Semester', String(t.smt)), d2('Tahun Ajaran', t.ta))), isi, h('div', { class: 'kaki' }, h('span', {}, r.nama + '  | ' + s.nama + ' | ' + (s.nis || s.nisn || '')), h('span', {}, 'Halaman   : ' + no++)))); };
-  const lebih = () => isi.scrollHeight > isi.clientHeight + 1;
-  lembar(); isi.append(h('h2', {}, 'LAPORAN HASIL BELAJAR'));
-  let tb; const tabel = () => { tb = h('tbody', {}); isi.append(h('table', { class: 'garis utama-nilai' }, h('thead', {}, h('tr', {}, ['No', 'Mata Pelajaran', 'Nilai Akhir', 'Capaian Kompetensi'].map(x => h('th', {}, x)))), tb)); };
-  tabel();
-  ['Wajib', 'Pilihan'].forEach(k => {
-    const g = ps.filter(p => ikut(p, s.pd_id) && kelompokMapel(Object.assign({ kunci: p.mapel_kunci }, infoMapel(p))) === k); if (!g.length) return;
-    let jd = h('tr', { class: 'kel' }, h('td', { colspan: 4 }, 'Mata Pelajaran ' + k)); tb.append(jd);
-    g.forEach((p, i) => { const n = IX.nilai[p.pemb_id + '|' + s.pd_id], ket = deskripsi(n).split(/\s+(?=Perlu (?:peningkatan|penguatan) dalam )/), tr = h('tr', {}, h('td', { class: 'ang' }, i + 1), h('td', {}, infoMapel(p).nama_rapor), h('td', { class: 'ang' }, adaNilai(n) ? n.nilai : ''), h('td', { class: 'capai' }, ket.map(x => h('p', {}, x))));
-      tb.append(tr); if (lebih()){ tr.remove(); if (jd) jd.remove(); lembar(); tabel(); if (jd) tb.append(jd); tb.append(tr); } jd = null; });
+  let a = susunNilai(s, r, ps, awal, false);
+  if (TEPI.satukan && !a.sehalaman){ const b = susunNilai(s, r, ps, awal, true); if (b.sehalaman) a = b; }   // baris nilai terakhir ikut pindah ke lembar tanda tangan
+  tambah(w, a.lembar); return a.sehalaman;
+}
+function susunNilai(s, r, ps, awal, paksa){
+  const semua = []; let barisDi = null;
+  const t = SMT(D.semester.semester_id), wl = IX.walas[r.rombel_id + '|' + s.pd_id] || {}, fase = r.tingkat >= 7 && r.tingkat <= 9 ? 'D' : '-', kaki = TINGGI - 13 - (TEPI.atas - TATA.atas) - (TEPI.bawah - TATA.bawah); let no = awal, hal, y;
+  const taruh = (...a) => tambah(hal, a), judul = (x, l, yy, teks) => [kt(x, yy, l, 8, 1), tl(x + l / 2, yy + 5.06, 10, teks, { b: 1, c: 1 })];
+  const lembar = () => {
+    const sec = kertasBaru(); semua.push(sec); hal = sec.firstChild;
+    [['Nama Murid', s.nama, 'Kelas', r.nama], ['NIS/NISN', (s.nis || '-') + ' / ' + (s.nisn || '-'), 'Fase', fase], ['Sekolah', D.sekolah.nama, 'Semester', t.smt], ['Alamat', D.sekolah.alamat || '-', 'Tahun Ajaran', t.ta]].forEach((x, i) => { const b = 8.56 + i * 5; taruh(tl(11, b, 10, x[0]), tl(47, b, 10, ':'), tl(50, b, 10, x[1]), tl(148, b, 10, x[2]), tl(178, b, 10, ':'), tl(181, b, 10, x[3])); });
+    taruh(grs(10, 200, 27), grs(10, 205, kaki), tl(11, kaki + 5.79, 7.5, r.nama + '  | ' + s.nama + ' | ' + (s.nis || s.nisn || ''), { k: 1 }), tl(204, kaki + 5.79, 7.5, 'Halaman   : ' + no++, { r: 1, k: 1 }));
+  };
+  const kepalaTabel = yy => { taruh([[10, 10], [20, 40], [60, 20], [80, 120]].map(k => kt(k[0], yy, k[1], 8, 1)), tl(11, yy + 5.06, 10, 'No', { b: 1 }), tl(40, yy + 5.06, 10, 'Mata Pelajaran', { b: 1, c: 1 }), tl(70, yy + 5.06, 10, 'Nilai Akhir', { b: 1, c: 1 }), tl(140, yy + 5.06, 10, 'Capaian Kompetensi', { b: 1, c: 1 })); y = yy + 8; };
+  lembar(); taruh(tl(105, 36.27, 12, 'LAPORAN HASIL BELAJAR ', { b: 1, c: 1 })); kepalaTabel(42);
+  const grup = ['Wajib', 'Pilihan'].map(k => [k, ps.filter(p => ikut(p, s.pd_id) && kelompokMapel(Object.assign({ kunci: p.mapel_kunci }, infoMapel(p))) === k)]).filter(x => x[1].length);
+  grup.forEach(([k, g], gi) => {
+    const akhir = i => paksa && gi === grup.length - 1 && i === g.length - 1;
+    if (y > kaki - 12 || akhir(0)){ lembar(); kepalaTabel(31); }
+    taruh(kt(10, y, 190, 6), tl(11, y + 3.95, 9, 'Mata Pelajaran ' + k, { b: 1 })); y += 6;
+    g.forEach((p, i) => {
+      const n = IX.nilai[p.pemb_id + '|' + s.pd_id], ket = deskripsi(n).split(/\s+(?=Perlu (?:peningkatan|penguatan) dalam )/).filter(Boolean);
+      if (ket.length === 1 && /^Perlu (peningkatan|penguatan) dalam /.test(ket[0])) ket.unshift('');   // e-Rapor menyisakan baris kosong di atasnya
+      const cp = potongBaris(ket, 118, 9), nm = potongBaris([infoMapel(p).nama_rapor], 38, 9), nb = nm.length, t2 = Math.max(ket.length ? cp.length * 4 + 4 : 0, nb * 4 + 4);
+      if (y + t2 > kaki + 0.5 || akhir(i) && i){ lembar(); kepalaTabel(31); }
+      barisDi = hal;
+      taruh(kt(10, y, 10, t2), kt(20, y, 40, t2), kt(60, y, 20, t2), kt(80, y, 120, t2), tl(15, y + t2 / 2 + 0.95, 9, i + 1, { c: 1 }), tulisBaris(nm, 21, y + (t2 - 4 * nb) / 2 + 1.95, 38, 9, 4), adaNilai(n) ? tl(70, y + t2 / 2 + 0.95, 9, n.nilai, { c: 1 }) : null, tulisBaris(cp, 81, y + 3.7, 118, 9, 3.5, true)); y += t2;
+    });
   });
-  const eks = D.rombel.filter(x => x.jenis === '51' && siswaDi(x.rombel_id).some(q => q.pd_id === s.pd_id)).map(x => [x.nama, IX.ekskul[x.rombel_id + '|' + s.pd_id] || {}]); while (eks.length < 2) eks.push(['', {}]);
-  const kep = { naik: 'Naik ke kelas ' + (r.tingkat + 1), tinggal: 'Tinggal di kelas ' + r.tingkat, lulus: 'Lulus', tidak_lulus: 'Tidak lulus' }[wl.keputusan];
-  const satu = (jd, isiKotak, kls) => h('table', { class: 'garis' }, h('thead', {}, h('tr', {}, h('th', {}, jd))), h('tbody', {}, h('tr', {}, h('td', { class: kls }, isiKotak || ''))));
-  lembar();
-  [satu('Kokurikuler', teksKoku(r, wl), 'tinggi2'),
-    h('table', { class: 'garis' }, h('thead', {}, h('tr', {}, h('th', { class: 'no' }, 'No'), h('th', { class: 'eks' }, 'Ekstrakurikuler'), h('th', {}, 'Keterangan'))), h('tbody', {}, eks.map((x, i) => h('tr', {}, h('td', { class: 'ang' }, i + 1), h('td', {}, x[0]), h('td', {}, x[1].ket || x[1].predikat || ''))))),
-    h('div', { class: 'dua' }, h('table', { class: 'garis' }, h('thead', {}, h('tr', {}, h('th', { colspan: 2 }, 'Ketidakhadiran'))), h('tbody', {}, [['Sakit', wl.sakit], ['Izin', wl.izin], ['Tanpa Keterangan', wl.alpa]].map(x => h('tr', {}, h('td', {}, x[0]), h('td', {}, ':  ' + (x[1] || 0) + '  hari'))))), satu('Catatan Wali Kelas', wl.catatan, 'tinggi')),
-    t.smt === 2 ? h('table', { class: 'garis' }, h('tbody', {}, h('tr', {}, h('td', {}, 'Keterangan ' + (r.tingkat >= 9 ? 'Kelulusan' : 'Kenaikan Kelas') + ' : ', h('b', {}, kep || titik))))) : null,
-    satu('Tanggapan Orang Tua/Wali Murid', '', 'tinggi2'),
-    h('div', { class: 'tanda' }, h('div', {}, h('p', {}, h('br'), 'Orang Tua Murid'), ttdNama('', null)), h('div', {}, h('p', {}, h('br'), 'Kepala Sekolah'), ttdNama(D.sekolah.kepsek, D.sekolah.kepsek_nip || '')), h('div', {}, h('p', {}, tempatTanggal(D.semester.tanggal_rapor), h('br'), 'Wali Kelas'), ttdNama(namaGuru(r.ptk_id), (IX.guru[r.ptk_id] || {}).nip || '')))
-  ].forEach(x => { if (!x) return; isi.append(x); if (lebih() && isi.children.length > 1){ x.remove(); lembar(); isi.append(x); } });
+  /* Blok pindah utuh ke lembar berikutnya kalau tidak muat. */
+  const muat = (jarak, tinggi, atas) => { if (y + jarak + tinggi > kaki + 0.5){ lembar(); y = atas; } else y += jarak; };
+  const tk = teksKoku(r, wl), kb = tk ? potongBaris(tk.split('\n'), 184, 9) : [], tkoku = Math.max(25, kb.length * 4 + 5);
+  muat(5, 8 + tkoku, 33); taruh(judul(10, 190, y, 'Kokurikuler'), kt(10, y + 8, 190, tkoku), tulisBaris(kb, 13, y + 14.2, 184, 9, 3.5)); y += 8 + tkoku;
+
+  const eks = D.rombel.filter(x => x.jenis === '51' && siswaDi(x.rombel_id).some(q => q.pd_id === s.pd_id)).map(x => { const e = IX.ekskul[x.rombel_id + '|' + s.pd_id] || {}; return [x.nama, e.ket || e.predikat || '']; }); while (eks.length < 2) eks.push(['', '']);
+  const be = eks.map(x => { const a = potongBaris([x[0]], 48, 10), b = potongBaris([x[1]], 130, 9); return { a, b, t: Math.max(a.length, b.length) * 4 + 2 }; });
+  muat(5, 7 + be.reduce((a, x) => a + x.t, 0), 33);
+  taruh([[10, 8, 'No'], [18, 50, 'Ekstrakurikuler'], [68, 132, 'Keterangan ']].map(k => [kt(k[0], y, k[1], 7, 1), tl(k[0] + k[1] / 2, y + 4.56, 10, k[2], { b: 1, c: 1 })])); y += 7;
+  be.forEach((x, i) => { taruh(kt(10, y, 8, x.t), kt(18, y, 50, x.t), kt(68, y, 132, x.t), tl(14, y + x.t / 2 + 1.06, 10, i + 1, { c: 1 }), tulisBaris(x.a, 19, y + 4.06, 48, 10, 4), tulisBaris(x.b, 69, y + 4.06, 130, 9, 4)); y += x.t; });
+
+  muat(4, 29, 35); taruh(judul(10, 53, y, 'Ketidakhadiran'), judul(68, 132, y, 'Catatan Wali Kelas'), kt(68, y + 8, 132, 21));
+  [['Sakit', wl.sakit], ['Izin', wl.izin], ['Tanpa Keterangan', wl.alpa]].forEach((x, i) => { const a = y + 8 + i * 7; taruh(kt(10, a, 32, 7), kt(42, a, 21, 7), tl(13.72, a + 4.45, 9, x[0]), tl(44.82, a + 4.45, 9, ':'), tl(48.5, a + 4.45, 9, x[1] || 0), tl(53.04, a + 4.45, 9, 'hari')); });
+  if (rapi(wl.catatan)){ const c = potongBaris([rapi(wl.catatan)], 130, 9), j = c.length > 4 ? 3.5 : 4.5; taruh(tulisBaris(c, 69, y + 11.2 + Math.max(0.3, (21 - j * c.length) / 2 - (j === 4.5 ? 1.25 : 0)), 130, 9, j, true)); }
+  y += 29;
+
+  if (t.smt === 2){ const kep = { naik: 'Naik ke kelas ' + (r.tingkat + 1), tinggal: 'Tinggal di kelas ' + r.tingkat, lulus: 'Lulus', tidak_lulus: 'Tidak lulus' }[wl.keputusan]; muat(4, 8, 31); const jk = 'Keterangan ' + (r.tingkat >= 9 ? 'Kelulusan' : 'Kenaikan Kelas') + ' : '; taruh(kt(10, y, 190, 8), tl(11, y + 5.06, 10, jk), tl(11 + lebarTeks(jk, 10), y + 5.06, 10, kep || titik(38), { b: !!kep })); y += 8; }
+
+  muat(4, 30 + 37, 31); taruh(judul(10, 190, y, 'Tanggapan Orang Tua/Wali Murid'), kt(10, y + 8, 190, 22)); y += 30;
+  const ttd = (x, jabatan, nama, nip) => [tl(x, y + 11.06, 10, jabatan, { c: 1 }), tl(x, y + 32.06, 10, nama || titik(38), { b: !!nama, u: 1, c: 1 }), nip == null ? null : tl(x, y + 36.06, 10, 'NIP  ' + (nip || '-'), { c: 1 })];
+  taruh(tl(167.5, y + 7.06, 10, tempatTanggal(D.semester.tanggal_rapor), { c: 1 }), ttd(31, 'Orang Tua Murid', '', null), ttd(95.5, 'Kepala Sekolah', D.sekolah.kepsek, D.sekolah.kepsek_nip || ''), ttd(167.5, 'Wali Kelas', namaGuru(r.ptk_id), (IX.guru[r.ptk_id] || {}).nip || ''));
+  return { lembar: semua, sehalaman: barisDi === hal };
 }
 
 /* ---------- pengaturan ---------- */
