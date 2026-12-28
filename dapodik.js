@@ -73,10 +73,16 @@ function bahanBukuInduk(sek, gtk, pd, rombel){
     kabupaten: kab, provinsi: bersih(sek.provinsi), kode_pos: bersih(sek.kode_pos), telepon: bersih(sek.nomor_telepon), email: bersih(sek.email), website: bersih(sek.website).replace(/^https?:\/\//i, '') };
   return out;
 }
+/* Hasilnya selalu ditampilkan di jendela, termasuk kalau tidak ada perubahan atau gagal. */
+const hasilBI = (judul, ...isi) => dialog(judul, isi.map(t => h('p', {}, t)), [{ teks: 'Tutup', utama: true }]);
 async function tarikBukuInduk(bahan, sem){
+  try { await perbaruiBukuInduk(bahan, sem); }
+  catch (e){ if (e.message === 'SESI_HABIS') throw e; await hasilBI('Buku Induk belum diperbarui', 'Data rapor sudah tersimpan.', e.message); }
+}
+async function perbaruiBukuInduk(bahan, sem){
   let r;
   try { r = await panggil('rpr_bi_tarik', { p_semester: sem, p_data: bahan, p_simpan: false }); }
-  catch (e){ if (/belum dipasang/i.test(e.message)) throw new Error('Data rapor tersimpan, tetapi Buku Induk belum tersambung. Jalankan 6_buku_induk.sql di Supabase, lalu Tarik data lagi.'); throw new Error('Data rapor tersimpan, tetapi Buku Induk belum diperbarui. ' + e.message); }
+  catch (e){ if (/belum dipasang/i.test(e.message)) throw new Error('Buku Induk belum tersambung. Jalankan 6_buku_induk.sql di Supabase, menu SQL Editor, lalu tekan Tarik data lagi.'); throw e; }
   const buka = (judul, a, isi) => a.length ? h('details', { open: a.length <= 12 }, h('summary', {}, judul + ' (' + a.length + ')'), h('ul', { style: 'margin:6px 0 12px;padding-left:20px;line-height:1.5' }, a.map(isi))) : null;
   const tulisan = v => !v ? '(kosong)' : /^\d{4}-\d\d-\d\d$/.test(v) ? tglPanjang(v) : v;
   const banyak = r.hilang.length > 5 && r.hilang.length > r.aktif * 0.4, tetap = !r.baru.length && !r.berubah.length && !r.hilang.length;
@@ -90,7 +96,8 @@ async function tarikBukuInduk(bahan, sem){
     r.kosong ? h('p', { class: 'ket' }, r.kosong + ' isian kini kosong di Dapodik. Isi lamanya di Buku Induk dipertahankan.') : null,
     h('p', { class: 'ket' }, 'Isian yang Anda lengkapi sendiri, foto, dan nilai di Buku Induk tidak diubah.')].filter(Boolean), 'Perbarui Buku Induk')){ kabar('Data rapor tersimpan. Buku Induk tidak diubah.'); return; }
   const s = await panggil('rpr_bi_tarik', { p_semester: sem, p_data: bahan, p_simpan: true });
-  kabar(tetap ? 'Data rapor tersimpan. Buku Induk sudah sesuai Dapodik.' : 'Data rapor dan Buku Induk tersimpan: ' + s.baru.length + ' siswa baru, ' + s.berubah.length + ' berubah, ' + s.hilang.length + ' perlu dikonfirmasi.');
+  if (tetap) await hasilBI('Buku Induk sudah sesuai Dapodik', 'Data rapor sudah tersimpan.', 'Semua data ' + s.sama + ' siswa di Buku Induk sama dengan Dapodik, jadi tidak ada yang perlu diubah.', 'Data ' + s.guru + ' guru untuk SILIMA dan ' + s.pembelajaran + ' pembelajaran untuk MAPPATABE\' ikut diperbarui.');
+  else await hasilBI('Buku Induk sudah diperbarui', s.baru.length + ' siswa baru, ' + s.berubah.length + ' berubah, ' + s.hilang.length + ' perlu dikonfirmasi.', 'Data ' + s.guru + ' guru untuk SILIMA dan ' + s.pembelajaran + ' pembelajaran untuk MAPPATABE\' ikut diperbarui.');
 }
 
 /* ---------- membandingkan ---------- */
