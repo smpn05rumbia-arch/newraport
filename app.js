@@ -1,5 +1,5 @@
 'use strict';
-/* WASSELE' - e-Rapor. Isi: alat bantu, simpan otomatis, lalu satu fungsi per menu. */
+/* LONTARA V2 (nama kerja lama: Wassele). Isi: alat bantu, simpan otomatis, lalu satu fungsi per menu. */
 const K = window.KONFIG;
 let D = null;              // data semester yang sedang dibuka
 let IX = {};               // indeks cepat
@@ -217,7 +217,7 @@ function kotakSandi(s){
   s.setAttribute('autocapitalize', 'none'); s.setAttribute('spellcheck', 'false'); s.tutup = () => atur(false); return h('span', { class: 'kotak-sandi' }, s, b);
 }
 async function layarMasuk(pesan){
-  D = null; document.title = K.NAMA + ' - e-Rapor';
+  D = null; document.title = K.NAMA + ' — ' + K.KEPANJANGAN;
   const app = kosongkan($('#app')); document.body.classList.remove('dalam');
   const kotak = h('main', { class: 'buku' }); app.append(kotak);
   const sampul = nama => h('header', { class: 'sampul' }, logo('logo'), h('p', { class: 'jenis' }, 'Rapor peserta didik'), h('h1', {}, K.NAMA), h('p', { class: 'panjang' }, K.KEPANJANGAN), h('p', { class: 'sek' }, nama || 'UPT SMP Negeri Satap 5 Rumbia'));
@@ -294,18 +294,20 @@ function rangka(){
   tambah(app, [
     h('header', { class: 'atas' }, logo('logo'), h('div', { class: 'nama' }, h('b', {}, K.NAMA), h('span', {}, D.sekolah.nama || 'e-Rapor')),
       s ? pilih : null, D.semester && D.semester.terkunci ? h('span', { class: 'cap' }, 'Dikunci') : null, h('span', { id: 'simpan', class: 'simpan' }, 'Semua tersimpan'),
-      h('button', { class: 'orang', onclick: menuAkun }, D.akun.nama)),
+      h('button', { class: 'orang', title: 'Akun saya', onclick: menuAkun }, D.akun.nama), h('button', { class: 'keluar', onclick: () => keluarAkun() }, 'Keluar')),
     h('nav', { class: 'tab', 'aria-label': 'Menu' }, isiMenu()),
     h('main', { class: 'lembar', id: 'lembar', tabindex: '-1' })
   ]);
   tandaSimpan();
 }
+async function keluarAkun(){
+  if (Object.keys(S.kotor).length) await kirimSimpanan();
+  const sisa = Object.keys(S.kotor).length;
+  if (!await tanya(sisa ? 'Masih ada isian yang belum terkirim' : 'Keluar dari ' + K.NAMA + '?', sisa ? 'Isian itu tetap disimpan di perangkat ini dan terkirim setelah Anda masuk lagi di perangkat yang sama.' : 'Semua isian sudah tersimpan. Untuk masuk lagi, pakai nama pengguna dan kata sandi Anda.', sisa ? 'Tetap keluar' : 'Keluar')) return;
+  rpc('rpr_keluar', { p_token: token }).catch(() => {}); token = null; tulis('wsl_token', null); semesterPilih = null; layarMasuk();
+}
 async function menuAkun(){
-  const p = await dialog(D.akun.nama, h('p', {}, operator() ? 'Operator' : 'Guru', ', nama pengguna ', h('b', {}, D.akun.username)), [{ teks: 'Tutup' }, { teks: 'Ganti nama pengguna atau sandi', nilai: () => 'sandi' }, { teks: 'Keluar', nilai: () => 'keluar' }]);
-  if (p === 'keluar'){
-    if (Object.keys(S.kotor).length && !await tanya('Masih ada isian yang belum terkirim', 'Isian itu tetap disimpan di perangkat ini dan terkirim setelah Anda masuk lagi di perangkat yang sama.', 'Tetap keluar')) return;
-    rpc('rpr_keluar', { p_token: token }).catch(() => {}); token = null; tulis('wsl_token', null); semesterPilih = null; layarMasuk();
-  }
+  const p = await dialog('Akun saya', [h('p', {}, h('b', {}, D.akun.nama)), h('p', {}, operator() ? 'Operator' : 'Guru', ', nama pengguna ', h('b', {}, D.akun.username))], [{ teks: 'Tutup' }, { teks: 'Ganti nama pengguna atau sandi', utama: true, nilai: () => 'sandi' }]);
   if (p === 'sandi'){
     const u = h('input', { autocomplete: 'username', autocapitalize: 'none', value: D.akun.username }), a = h('input', { type: 'password', autocomplete: 'current-password' }), b = h('input', { type: 'password', autocomplete: 'new-password' }), c = h('input', { type: 'password', autocomplete: 'new-password' }), galat = h('p', { class: 'merah', role: 'alert' });
     const lihat = h('input', { type: 'checkbox', onchange: () => { [a, b, c].forEach(x => { x.type = lihat.checked ? 'text' : 'password'; }); } });
@@ -320,6 +322,7 @@ function gambar(){
   const m = MENU.find(x => x[0] === a[0] && x[2]()) ? a[0] : 'beranda';
   document.querySelectorAll('.tab a').forEach(x => { if (x.dataset.m === m) x.setAttribute('aria-current', 'page'); else x.removeAttribute('aria-current'); });
   const tab = $('.tab'), kini = tab && tab.querySelector('[aria-current]'); if (kini && tab.scrollWidth > tab.clientWidth) tab.scrollLeft = kini.offsetLeft - (tab.clientWidth - kini.offsetWidth) / 2;
+  if (kini && tab.scrollHeight > tab.clientHeight){ const y = kini.offsetTop; if (y < tab.scrollTop || y + kini.offsetHeight > tab.scrollTop + tab.clientHeight) tab.scrollTop = y - tab.clientHeight / 2; }
   const el = kosongkan($('#lembar'));
   if (!D.semester && m !== 'dapodik' && m !== 'atur'){
     tambah(el, [h('h1', {}, 'Belum ada data'), operator() ? h('p', {}, 'Tarik dulu data siswa, guru, dan pembelajaran dari Dapodik.') : h('p', {}, 'Operator belum menarik data dari Dapodik.'), operator() ? h('a', { class: 'tombol utama', href: '#dapodik' }, 'Buka menu Dapodik') : null]); return;
@@ -516,6 +519,51 @@ LAYAR.tp = (el, a) => {
 const DIMENSI = ['Keimanan dan ketakwaan', 'Kewargaan', 'Penalaran kritis', 'Kreativitas', 'Kolaborasi', 'Kemandirian', 'Kesehatan', 'Komunikasi'];
 const SUBDIM = [['Hubungan dengan Tuhan Yang Maha Esa', 'Hubungan dengan sesama manusia', 'Hubungan dengan lingkungan alam'], ['Kewargaan lokal', 'Kewargaan nasional', 'Kewargaan global'], ['Penyampaian argumentasi', 'Pengambilan keputusan', 'Penyelesaian masalah'],
   ['Gagasan baru', 'Fleksibilitas berpikir', 'Karya'], ['Peduli', 'Berbagi', 'Kerja sama'], ['Bertanggung jawab', 'Kepemimpinan', 'Pengembangan diri'], ['Hidup bersih dan sehat', 'Kebugaran, kesehatan fisik, dan kesehatan mental', 'Kesehatan lingkungan'], ['Menyimak', 'Berbicara', 'Membaca', 'Menulis']];
+/* Pilihan kegiatan kokurikuler untuk SMP: [tema, [[nama kegiatan, tujuan, subdimensi yang disarankan]]].
+   Temanya dari contoh di panduan e-Rapor SMP, ditambah 7 Kebiasaan Anak Indonesia Hebat. Tujuan diawali huruf kecil, sesuai panduan. */
+const REF_KOKU = [
+  ['Gerakan 7 Kebiasaan Anak Indonesia Hebat', [
+    ['Bangun Pagi', 'membiasakan diri bangun pagi agar siap belajar dan mampu mengatur waktu', ['Bertanggung jawab', 'Pengembangan diri']],
+    ['Beribadah', 'membiasakan diri beribadah sesuai agama dan kepercayaannya dengan tertib dan penuh kesadaran', ['Hubungan dengan Tuhan Yang Maha Esa']],
+    ['Berolahraga', 'membiasakan diri berolahraga secara teratur untuk menjaga kebugaran tubuh', ['Kebugaran, kesehatan fisik, dan kesehatan mental']],
+    ['Makan Sehat dan Bergizi', 'memilih dan membiasakan makanan sehat bergizi seimbang dalam kehidupan sehari-hari', ['Hidup bersih dan sehat']],
+    ['Gemar Belajar (Literasi)', 'menumbuhkan kebiasaan membaca dan rasa ingin tahu untuk mengembangkan diri', ['Membaca', 'Pengembangan diri']],
+    ['Bermasyarakat', 'berperan aktif dan santun dalam kegiatan di lingkungan sekolah dan tempat tinggal', ['Hubungan dengan sesama manusia', 'Kewargaan lokal', 'Peduli']],
+    ['Tidur Cepat', 'membiasakan tidur cepat dan cukup untuk menjaga kesehatan dan konsentrasi belajar', ['Hidup bersih dan sehat', 'Bertanggung jawab']]]],
+  ['Generasi sehat dan bugar', [
+    ['Senam Anak Indonesia Hebat', 'mempraktikkan senam bersama untuk meningkatkan kebugaran dan kekompakan', ['Kebugaran, kesehatan fisik, dan kesehatan mental', 'Kerja sama']],
+    ['Bekal Sehat dari Rumah', 'menyusun dan membawa bekal bergizi seimbang dari bahan pangan setempat', ['Hidup bersih dan sehat', 'Bertanggung jawab']],
+    ['Sekolah Bersih Bebas Jentik', 'menjaga kebersihan lingkungan sekolah untuk mencegah penyakit', ['Kesehatan lingkungan', 'Kerja sama']],
+    ['Remaja Sehat Tanpa Rokok dan Narkoba', 'memahami bahaya rokok dan narkoba serta berani menolaknya', ['Pengambilan keputusan', 'Hidup bersih dan sehat']],
+    ['Kenali Emosi, Jaga Kesehatan Mental', 'mengenali dan mengelola emosi serta mencari bantuan yang tepat saat menghadapi masalah', ['Kebugaran, kesehatan fisik, dan kesehatan mental', 'Pengembangan diri']]]],
+  ['Peduli dan berbagi', [
+    ['Kebun Berbagi', 'menumbuhkan kepedulian pada lingkungan dan semangat berbagi hasil kebun kepada sesama', ['Hubungan dengan lingkungan alam', 'Berbagi', 'Bertanggung jawab']],
+    ['Jumat Berbagi', 'membiasakan berbagi dengan ikhlas kepada teman dan warga yang membutuhkan', ['Hubungan dengan sesama manusia', 'Berbagi']],
+    ['Bakti Sosial di Lingkungan Sekitar', 'merencanakan dan melaksanakan kegiatan yang bermanfaat bagi warga sekitar', ['Peduli', 'Kerja sama', 'Kewargaan lokal']],
+    ['Sekolah Ramah Tanpa Perundungan', 'membangun sikap saling menghargai serta mencegah perundungan di sekolah', ['Hubungan dengan sesama manusia', 'Peduli', 'Berbicara']]]],
+  ['Gaya hidup berkelanjutan', [
+    ['Bank Sampah Sekolah', 'memilah dan mengelola sampah agar bernilai guna', ['Kesehatan lingkungan', 'Bertanggung jawab', 'Penyelesaian masalah']],
+    ['Kompos dari Sampah Organik', 'mengolah sampah organik menjadi kompos untuk tanaman sekolah', ['Hubungan dengan lingkungan alam', 'Karya']],
+    ['Penghijauan Sekolah', 'menanam dan merawat tanaman untuk menjaga kelestarian lingkungan sekolah', ['Hubungan dengan lingkungan alam', 'Kerja sama']],
+    ['Hemat Air dan Listrik', 'membiasakan penggunaan air dan listrik secara bijak di sekolah dan di rumah', ['Bertanggung jawab', 'Pengambilan keputusan']]]],
+  ['Kewirausahaan dan kemandirian', [
+    ['Olahan Pangan Lokal', 'mengolah hasil pertanian setempat, seperti jagung, menjadi produk yang bernilai jual', ['Gagasan baru', 'Karya', 'Kerja sama']],
+    ['Pasar Karya Siswa', 'merencanakan, memasarkan, dan menghitung hasil penjualan karya sendiri', ['Kepemimpinan', 'Berbicara', 'Penyelesaian masalah']],
+    ['Kebun Sayur Sekolah', 'membudidayakan sayuran mulai dari menanam sampai memanen secara mandiri', ['Bertanggung jawab', 'Hubungan dengan lingkungan alam']],
+    ['Gemar Menabung', 'mengelola uang saku dan membiasakan menabung sejak dini', ['Pengambilan keputusan', 'Pengembangan diri']]]],
+  ['Teknologi dan inovasi', [
+    ['Bijak Bermedia Sosial', 'menggunakan media sosial secara aman, santun, dan bertanggung jawab', ['Pengambilan keputusan', 'Bertanggung jawab', 'Kewargaan global']],
+    ['Poster dan Video Ajakan Kebaikan', 'membuat karya digital yang berisi pesan positif bagi warga sekolah', ['Karya', 'Penyampaian argumentasi']],
+    ['Alat Sederhana Tepat Guna', 'merancang alat sederhana dari bahan sekitar untuk memecahkan masalah sehari-hari', ['Gagasan baru', 'Penyelesaian masalah', 'Kerja sama']],
+    ['Cek Fakta, Lawan Hoaks', 'memeriksa kebenaran informasi sebelum memercayai dan membagikannya', ['Pengambilan keputusan', 'Membaca']]]],
+  ['Berkarya untuk sesama dan bangsa', [
+    ['Pentas Seni dan Budaya Daerah', 'menampilkan seni dan budaya daerah sebagai wujud cinta tanah air', ['Kewargaan nasional', 'Karya', 'Kerja sama']],
+    ['Permainan Tradisional', 'mengenal dan memainkan permainan tradisional untuk melestarikan budaya dan mempererat kebersamaan', ['Kewargaan lokal', 'Kerja sama']],
+    ['Majalah Dinding Sekolah', 'menyampaikan gagasan melalui tulisan dan gambar yang bermanfaat bagi warga sekolah', ['Menulis', 'Gagasan baru']],
+    ['Mengenal Sejarah dan Tokoh Daerah', 'menggali cerita sejarah dan tokoh setempat serta menyajikannya kepada orang lain', ['Kewargaan lokal', 'Menyimak', 'Berbicara']]]]
+];
+/* Isian lama hanya punya deretan nama. Dibaca sebagai kegiatan tanpa tema dan tujuan. */
+const daftarKegiatan = k => k.kegiatan ? k.kegiatan : (k.tema || '').split(',').map(rapi).filter(Boolean).map(n => ({ tema: '', nama: n, tujuan: '' }));
 const TINGKAT = { M: 'mahir', C: 'cakap', B: 'berkembang' };
 const subKoku = r => { const k = r.koku || {}, p = k.sub || []; return [].concat.apply([], SUBDIM).filter(x => p.indexOf(x) >= 0); };
 const kecilkan = t => t.charAt(0).toLowerCase() + t.slice(1);
@@ -551,10 +599,30 @@ LAYAR.koku = (el, a) => {
     el.append(h('div', { class: 'alat' }, h('label', { class: 'berdampingan' }, 'Koordinator', pilihan([['', dap ? namaGuru(dap.ptk_id) + ' (sesuai Dapodik)' : 'Wali kelas (belum ada di Dapodik)']].concat(D.guru.filter(x => !dap || x.ptk_id !== dap.ptk_id).map(x => [x.ptk_id, x.nama])), r.koku_ptk || '', v => sibuk(null, async () => { await panggil('rpr_koku_koordinator', { p_rombel: r.rombel_id, p_ptk: v }); r.koku_ptk = v || null; r.koordinator = v || (dap ? dap.ptk_id : null); kabar(korKoku(r) ? namaGuru(korKoku(r)) + ' koordinator ' + namaKelas(r) + '.' : 'Kokurikuler ' + namaKelas(r) + ' diisi wali kelasnya.'); }), 'Koordinator kokurikuler'))));
   }
   if (!isiKoku(r)) el.append(h('p', { class: 'catatan' }, 'Diisi oleh koordinator, ' + namaGuru(korKoku(r)) + '. Di sini hanya bisa dilihat.'));
-  const tema = h('input', { value: k.tema || '', maxlength: 300, disabled: kunci, placeholder: 'Contoh: Beribadah, Gemar Belajar, Berolahraga' }), cek = {};
-  const btn = h('button', { class: 'utama', onclick: () => sibuk(btn, async () => { const x = Object.assign({}, k, { tema: rapi(tema.value), sub: Object.keys(cek).filter(q => cek[q].checked) }); if (!x.sub.length) throw new Error('Pilih minimal satu subdimensi.'); await kirimSimpanan(); await panggil('rpr_simpan_koku', { p_rombel: r.rombel_id, p_koku: x }); r.koku = x; kabar('Kegiatan kokurikuler tersimpan.'); gambar(); }) }, 'Simpan kegiatan');
+  const cek = {}, wadahKeg = h('ol', { class: 'kegiatan' });
+  const barisKeg = x => {
+    const li = h('li', {}), baku = REF_KOKU.map(t => t[0]), lain = x.tema && baku.indexOf(x.tema) < 0;
+    const tl = h('input', { value: lain ? x.tema : '', maxlength: 100, disabled: kunci, hidden: !lain, placeholder: 'Ketik temanya', 'aria-label': 'Tema lain' });
+    const t = pilihan([['', 'Pilih tema']].concat(baku.map(q => [q, q]), [['*', 'Tema lain, ketik sendiri']]), lain ? '*' : x.tema || '', v => { tl.hidden = v !== '*'; if (v === '*') tl.focus(); }, 'Tema'), n = h('input', { value: x.nama || '', maxlength: 100, disabled: kunci, placeholder: 'Contoh: Beribadah' }), tj = h('textarea', { rows: 3, maxlength: 300, disabled: kunci, placeholder: 'Diawali huruf kecil, contoh: membiasakan diri beribadah dengan tertib' }); tj.value = x.tujuan || ''; t.disabled = kunci;
+    li.isi = () => ({ tema: t.value === '*' ? rapi(tl.value) : t.value, nama: rapi(n.value), tujuan: rapi(tj.value) });
+    li.append(h('div', {}, h('label', { class: 'kolom' }, h('span', {}, 'Tema'), t), tl), kolom('Nama kegiatan', n), kolom('Tujuan', tj), kunci ? '' : h('button', { type: 'button', class: 'bahaya kecil-tombol', onclick: () => li.remove() }, 'Hapus')); return li;
+  };
+  const isiKeg = () => [].map.call(wadahKeg.children, li => li.isi()).filter(x => x.nama || x.tujuan);
+  daftarKegiatan(k).forEach(x => wadahKeg.append(barisKeg(x)));
+  const pilihDaftar = async () => {
+    const ada = isiKeg().map(x => x.nama.toLowerCase()), c = [];
+    const isiDialog = [h('p', { class: 'ket' }, 'Centang kegiatan yang benar-benar dilaksanakan sekolah. Subdimensi yang cocok ikut dicentang, dan semuanya masih bisa diubah.')].concat(REF_KOKU.map((t, i) => h('details', { class: 'ref-koku', open: i === 0 }, h('summary', {}, t[0]), t[1].map(q => { const sudah = ada.indexOf(q[0].toLowerCase()) >= 0, b = h('input', { type: 'checkbox', checked: sudah, disabled: sudah }); if (!sudah) c.push([b, t[0], q]); return h('label', { class: 'baris-cek' }, b, h('span', {}, h('b', {}, q[0]), h('small', {}, q[1]))); }))));
+    if (!await dialog('Pilih kegiatan kokurikuler', isiDialog, [{ teks: 'Batal', nilai: () => false }, { teks: 'Masukkan yang dicentang', utama: true }], true)) return;
+    const p = c.filter(x => x[0].checked); if (!p.length) return; p.forEach(x => { wadahKeg.append(barisKeg({ tema: x[1], nama: x[2][0], tujuan: x[2][1] })); x[2][2].forEach(q => { if (cek[q]) cek[q].checked = true; }); });
+    kabar(p.length + ' kegiatan dimasukkan. Periksa, lalu tekan Simpan kegiatan.');
+  };
+  const btn = h('button', { class: 'utama', onclick: () => sibuk(btn, async () => {
+    const keg = isiKeg(); if (!keg.length) throw new Error('Isi minimal satu kegiatan.'); if (keg.some(x => !x.nama)) throw new Error('Ada kegiatan yang belum diberi nama.');
+    const x = Object.assign({}, k, { kegiatan: keg, tema: keg.map(q => q.nama).join(', '), sub: Object.keys(cek).filter(q => cek[q].checked) }); if (!x.sub.length) throw new Error('Pilih minimal satu subdimensi.');
+    await kirimSimpanan(); await panggil('rpr_simpan_koku', { p_rombel: r.rombel_id, p_koku: x }); r.koku = x; kabar('Kegiatan kokurikuler tersimpan.'); gambar(); }) }, 'Simpan kegiatan');
   el.append(h('details', { class: 'tambah lebar', open: !sub.length }, h('summary', {}, sub.length ? 'Kegiatan: ' + (k.tema || 'belum diberi nama') + ' (' + sub.length + ' subdimensi)' : 'Tentukan kegiatan dan subdimensinya'),
-    kolom('Nama kegiatan', tema, 'Kalau lebih dari satu, pisahkan dengan koma'), h('div', { class: 'dimensi-pilih' }, DIMENSI.map((d, i) => h('fieldset', {}, h('legend', {}, d), SUBDIM[i].map(q => { cek[q] = h('input', { type: 'checkbox', checked: sub.indexOf(q) >= 0, disabled: kunci }); return h('label', { class: 'baris-cek' }, cek[q], ' ' + q); })))), kunci ? null : btn));
+    h('h3', { class: 'anak' }, 'Kegiatan'), kunci ? null : h('div', { class: 'alat' }, h('button', { type: 'button', class: 'utama', onclick: pilihDaftar }, 'Pilih dari daftar'), h('button', { type: 'button', onclick: () => { const li = barisKeg({}); wadahKeg.append(li); li.querySelector('select').focus(); } }, 'Ketik sendiri')), wadahKeg,
+    h('h3', { class: 'anak' }, 'Subdimensi yang dinilai'), h('div', { class: 'dimensi-pilih' }, DIMENSI.map((d, i) => h('fieldset', {}, h('legend', {}, d), SUBDIM[i].map(q => { cek[q] = h('input', { type: 'checkbox', checked: sub.indexOf(q) >= 0, disabled: kunci }); return h('label', { class: 'baris-cek' }, cek[q], ' ' + q); })))), kunci ? null : btn));
   if (!sub.length){ el.append(h('p', { class: 'ket' }, 'Daftar siswa muncul setelah kegiatannya disimpan.')); return; }
   const ruas = (q, nilai, fn, ket) => h('div', {}, h('span', {}, q), h('span', { class: 'ruas', role: 'group', 'aria-label': q + ', ' + ket }, ['B', 'C', 'M'].map(z => h('button', { type: 'button', disabled: kunci, 'aria-pressed': nilai === z ? 'true' : 'false', onclick: () => fn(z) }, TINGKAT[z].charAt(0).toUpperCase() + TINGKAT[z].slice(1)))));
   const semua = [];

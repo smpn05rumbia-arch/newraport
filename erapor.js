@@ -1,8 +1,8 @@
 'use strict';
 /* Menu "Ke e-Rapor": jalan cadangan kalau pengiriman langsung ke Dapodik bermasalah.
-   TP      : WASSELE' membuat sendiri berkas format impor TP, atau mengisi format yang diunggah.
+   TP      : LONTARA V2 membuat sendiri berkas format impor TP, atau mengisi format yang diunggah.
    Nilai   : format diunduh dari e-Rapor (di dalamnya ada kode TP milik e-Rapor), diunggah sekali, lalu
-             diunduh terisi kapan saja. TP yang tertulis di format ikut masuk ke WASSELE'.
+             diunduh terisi kapan saja. TP yang tertulis di format ikut masuk ke LONTARA V2.
    Ekskul  : sama seperti nilai. Berkas asli hanya diisi, susunannya tidak diubah. */
 async function bongkarZip(buf){
   const v = new DataView(buf), u = new Uint8Array(buf); let e = buf.byteLength - 22; while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--;
