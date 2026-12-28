@@ -453,11 +453,11 @@ LAYAR.nilai = (el, a) => {
 LAYAR.tp = (el, a) => {
   const pil = [], ada = {}; pembSaya().forEach(p => { if (!ada[p.mapel_kunci]){ ada[p.mapel_kunci] = 1; pil.push(p); } });
   const p = pembSaya().find(x => x.pemb_id === a[0]) || pil[0], kunci = p.mapel_kunci, s = SMT(D.semester.semester_id), tkOf = x => IX.rombel[x.rombel_id].tingkat;
-  const tks = pembSaya().filter(x => x.mapel_kunci === kunci).map(tkOf).filter((x, i, y) => y.indexOf(x) === i).sort(), saring = tks.indexOf(+a[1]) >= 0 ? +a[1] : 0; let tkBaru = saring || tkOf(p);
+  const tks = pembSaya().filter(x => x.mapel_kunci === kunci).map(tkOf).filter((x, i, y) => y.indexOf(x) === i).sort(), saring = tks.indexOf(+a[1]) >= 0 ? +a[1] : 0, tetap = saring || (tks.length === 1 ? tks[0] : 0);   // tetap = tingkat yang sudah pasti; 0 = guru memilih sendiri per baris
   const wakil = pil.find(x => x.mapel_kunci === kunci).pemb_id;
   tambah(el, [h('div', { class: 'judul' }, h('h1', {}, 'Tujuan pembelajaran'), pilihan(pil.map(x => [x.pemb_id, infoMapel(x).nama_rapor]), wakil, v => buka('tp', v), 'Mata pelajaran'),
     tks.length > 1 ? pilihan([['', 'Semua tingkat']].concat(tks.map(t => [String(t), 'Tingkat ' + t])), saring ? String(saring) : '', v => v ? buka('tp', p.pemb_id, v) : buka('tp', p.pemb_id), 'Saring tingkat') : null),
-    h('p', { class: 'ket' }, 'Ketik di baris kosong, lalu pindah ke baris berikutnya. Tersimpan sendiri. Satu TP berlaku untuk semua kelas di tingkat itu.')]);
+    h('p', { class: 'ket' }, (tetap ? '' : 'Pilih tingkatnya di tiap baris. ') + 'Tersimpan sendiri setelah pindah dari kotaknya. Satu TP berlaku untuk semua kelas di tingkat itu.')]);
   const ol = h('ol', { class: 'tp tabel-tp' }), punya = t => D.tp.filter(x => x.mapel_kunci === kunci && x.tingkat === t);
   tambah(el, barisFormatTP(p, () => isi()));
   el.append(h('div', { class: 'kepala-tp', 'aria-hidden': 'true' }, ['No', 'Tingkat', 'Fase', 'Semester', 'Tujuan pembelajaran', ''].map(x => h('span', {}, x)))); el.append(ol);
@@ -471,34 +471,45 @@ LAYAR.tp = (el, a) => {
   };
   const pecah = v => v.split('\n').map(x => rapi(x).replace(/^(\d+[.)]|[-•*])\s*/, '')).filter(Boolean);
   const tinggi = ta => { ta.style.height = 'auto'; ta.style.height = Math.max(46, ta.scrollHeight + 2) + 'px'; };
-  const nomori = () => { const n = {}; [].forEach.call(ol.children, li => { const t = li.tp; if (t){ n[t.tingkat] = (n[t.tingkat] || 0) + 1; li.firstChild.textContent = n[t.tingkat]; } else li.firstChild.textContent = '+'; }); };
+  const nomori = () => { const n = {}; [].forEach.call(ol.children, li => { const t = li.tp; if (t){ n[t.tingkat] = (n[t.tingkat] || 0) + 1; li.firstChild.textContent = n[t.tingkat]; } else li.firstChild.textContent = ''; }); };
+  const dipakai = t => D.nilai.filter(n => (n.tp_t || []).concat(n.tp_r || []).indexOf(t.id) >= 0).length;
   function baris(t){
-    const li = h('li', { class: t ? '' : 'baru' }), no = h('span', { class: 'no' }), tk = h('span', { class: 'kol', 'data-l': 'Tingkat' }), hapus = h('span', {});
-    const ta = h('textarea', { rows: 1, maxlength: 400, 'aria-label': 'Tujuan pembelajaran', placeholder: t ? '' : 'Ketik TP baru di sini', oninput: () => tinggi(ta) }); li.tp = t || null;
-    const jadikan = x => { li.tp = x; li.classList.remove('baru'); kosongkan(tk).append(String(x.tingkat)); ta.placeholder = ''; kosongkan(hapus).append(h('button', { type: 'button', class: 'bahaya kecil-tombol', 'aria-label': 'Hapus TP: ' + x.teks, onclick: async () => {
-      await antre; const y = li.tp, dipakai = D.nilai.filter(n => (n.tp_t || []).concat(n.tp_r || []).indexOf(y.id) >= 0).length;
-      if (await tanya('Hapus TP ini?', y.teks + (dipakai ? '\n\nTP ini sudah ditandai pada ' + dipakai + ' siswa. Tandanya ikut hilang dari deskripsi.' : ''), 'Hapus', true)) await sibuk(null, async () => { await panggil('rpr_tp_hapus', { p_id: y.id }); D.tp = D.tp.filter(z => z.id !== y.id); li.remove(); nomori(); }); } }, 'Hapus')); };
-    if (t){ ta.value = t.teks; jadikan(t); } else tk.append(tks.length > 1 && !saring ? pilihan(tks.map(x => [String(x), String(x)]), String(tkBaru), v => { tkBaru = +v; [].forEach.call(ol.querySelectorAll('.baru select'), z => { if (!z.closest('li').querySelector('textarea').value) z.value = v; }); }, 'Tingkat') : String(tkBaru));
-    ta.addEventListener('change', () => {
+    const li = h('li', { class: t ? '' : 'baru' }), no = h('span', { class: 'no' }), ta = h('textarea', { rows: 1, maxlength: 400, 'aria-label': 'Tujuan pembelajaran', placeholder: 'Ketik tujuan pembelajaran', oninput: () => tinggi(ta) }); li.tp = t || null; if (t) ta.value = t.teks;
+    const tk = tks.length > 1 ? pilihan([['', 'Pilih']].concat(tks.map(x => [String(x), String(x)])), String(t ? t.tingkat : tetap || ''), () => pindah(), 'Tingkat') : null, tingkat = () => tk ? +tk.value : tks[0];
+    if (tk && t) tk.options[0].remove();
+    const jadikan = x => { li.tp = x; li.classList.remove('baru'); if (tk && !tk.options[0].value) tk.options[0].remove(); };
+    /* Tingkat baris ini saja yang berubah. TP yang sudah ditandai pada siswa tidak dipindah, supaya tandanya tidak hilang. */
+    function pindah(){
+      tk.classList.remove('salah'); if (!li.tp){ simpanBaris(); return; } const baru = +tk.value; if (baru === li.tp.tingkat) return;
+      const n = dipakai(li.tp); if (n){ tk.value = String(li.tp.tingkat); kabar('Tingkatnya tidak bisa diganti, karena TP ini sudah ditandai pada ' + n + ' siswa.', true); return; }
+      simpan(ta, async () => { const y = li.tp; try { const x = (await tambahkan(baru, [y.teks]))[0]; if (!x) throw new Error('jawaban server tidak lengkap'); await panggil('rpr_tp_hapus', { p_id: y.id }); D.tp = D.tp.filter(z => z.id !== y.id); jadikan(x); nomori(); } catch (e){ tk.value = String(li.tp.tingkat); throw e; } });
+    }
+    function simpanBaris(){
       const v = rapi(ta.value);
       if (li.tp){ if (!v){ ta.value = li.tp.teks; tinggi(ta); return; } if (v !== li.tp.teks) simpan(ta, async () => { await panggil('rpr_tp_ubah', { p_id: li.tp.id, p_teks: v }); li.tp.teks = v; const q = D.tp.find(z => z.id === li.tp.id); if (q) q.teks = v; }); return; }
-      if (!v || ta.dataset.kotor) return; const pil2 = tk.querySelector('select'), tingkat = pil2 ? +pil2.value : tkBaru; if (pil2) pil2.disabled = true;
-      simpan(ta, async () => { try { const x = (await tambahkan(tingkat, [v]))[0]; if (!x) throw new Error('jawaban server tidak lengkap'); jadikan(x); nomori(); if (rapi(ta.value) !== x.teks) setTimeout(() => ta.dispatchEvent(new Event('change')), 0); } catch (e){ if (pil2) pil2.disabled = false; delete ta.dataset.kotor; throw e; } if (!ol.querySelector('.baru')) kosong(1); });
-    });
-    ta.addEventListener('blur', () => { if (ta.classList.contains('salah') && !ta.dataset.kotor) ta.dispatchEvent(new Event('change')); });
-    ta.addEventListener('paste', e => { const v = (e.clipboardData || window.clipboardData).getData('text'), b = pecah(v); if (b.length < 2 || li.tp) return; e.preventDefault(); const pil2 = tk.querySelector('select'), tingkat = pil2 ? +pil2.value : tkBaru; sibuk(null, async () => { await antre; await tambahkan(tingkat, b); isi(); kabar(b.length + ' TP ditambahkan.'); }); });
-    ta.addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); const x = [].slice.call(ol.querySelectorAll('textarea')), n = x[x.indexOf(ta) + 1]; if (n) n.focus(); else { kosong(1); ol.lastChild.querySelector('textarea').focus(); } } });
-    li.append(no, tk, h('span', { class: 'kol', 'data-l': 'Fase' }, 'D'), h('span', { class: 'kol', 'data-l': 'Semester' }, String(s.smt)), ta, hapus); return li;
+      if (!v || ta.dataset.kotor) return; if (!tingkat()){ tk.classList.add('salah'); return; }
+      simpan(ta, async () => { try { const x = (await tambahkan(tingkat(), [v]))[0]; if (!x) throw new Error('jawaban server tidak lengkap'); jadikan(x); nomori(); if (rapi(ta.value) !== x.teks) setTimeout(simpanBaris, 0); if (tk && +tk.value !== x.tingkat) setTimeout(pindah, 0); } catch (e){ delete ta.dataset.kotor; throw e; } });
+    }
+    const hapus = h('button', { type: 'button', class: 'bahaya kecil-tombol', 'aria-label': 'Hapus baris TP', onclick: async () => {
+      await antre; const y = li.tp; if (!y){ if (rapi(ta.value) && !await tanya('Hapus baris ini?', ta.value, 'Hapus', true)) return; li.remove(); nomori(); return; }
+      const n = dipakai(y); if (!await tanya('Hapus TP ini?', y.teks + (n ? '. TP ini sudah ditandai pada ' + n + ' siswa, dan tandanya ikut hilang dari deskripsi.' : ''), 'Hapus', true)) return;
+      await sibuk(null, async () => { await panggil('rpr_tp_hapus', { p_id: y.id }); D.tp = D.tp.filter(z => z.id !== y.id); li.remove(); nomori(); });
+    } }, 'Hapus');
+    ta.addEventListener('change', simpanBaris);
+    ta.addEventListener('blur', () => { if (ta.classList.contains('salah') && !ta.dataset.kotor) simpanBaris(); });
+    ta.addEventListener('paste', e => { const b = pecah((e.clipboardData || window.clipboardData).getData('text')); if (b.length < 2 || li.tp) return; e.preventDefault(); if (!tingkat()){ tk.classList.add('salah'); kabar('Pilih tingkatnya dulu, lalu tempel lagi.', true); return; } sibuk(null, async () => { await antre; await tambahkan(tingkat(), b); isi(); kabar(b.length + ' TP ditambahkan.'); }); });
+    ta.addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); const x = [].slice.call(ol.querySelectorAll('textarea')), n = x[x.indexOf(ta) + 1]; if (n) n.focus(); else if (rapi(ta.value)) tambahSatu(); } });
+    li.append(no, h('span', { class: 'kol', 'data-l': 'Tingkat' }, tk || String(tks[0])), h('span', { class: 'kol', 'data-l': 'Fase' }, 'D'), h('span', { class: 'kol', 'data-l': 'Semester' }, String(s.smt)), ta, h('span', {}, hapus)); return li;
   }
-  const kosong = n => { for (let i = 0; i < n; i++) ol.append(baris(null)); nomori(); };
-  const isi = () => { kosongkan(ol); (saring ? [saring] : tks).forEach(t => punya(t).forEach(x => ol.append(baris(x)))); kosong(Math.max(3, 6 - ol.children.length)); [].forEach.call(ol.querySelectorAll('textarea'), tinggi); };
+  const tambahSatu = () => { const li = baris(null); ol.append(li); nomori(); const x = li.querySelector('select'); (x && !x.value ? x : li.querySelector('textarea')).focus(); };
+  const isi = () => { kosongkan(ol); (saring ? [saring] : tks).forEach(t => punya(t).forEach(x => ol.append(baris(x)))); if (!ol.children.length) ol.append(baris(null)); nomori(); [].forEach.call(ol.querySelectorAll('textarea'), tinggi); };
   const banyak = async () => {
-    const ta = h('textarea', { rows: 8, placeholder: 'Satu baris satu TP. Contoh:\nMenyajikan data dalam bentuk diagram lingkaran\nMenghitung peluang kejadian sederhana' }); let t = tkBaru;
+    const ta = h('textarea', { rows: 8, placeholder: 'Satu baris satu TP. Contoh:\nMenyajikan data dalam bentuk diagram lingkaran\nMenghitung peluang kejadian sederhana' }); let t = tetap || tks[0];
     if (!await dialog('Tempel banyak TP', [tks.length > 1 ? kolom('Tingkat', pilihan(tks.map(x => [String(x), 'Tingkat ' + x]), String(t), v => { t = +v; }, 'Tingkat')) : null, kolom('Daftar TP', ta)], [{ teks: 'Batal', nilai: () => false }, { teks: 'Tambahkan TP', utama: true }])) return;
     const b = pecah(ta.value); if (!b.length){ kabar('Tulis dulu TP-nya.', true); return; }
     await sibuk(null, async () => { await antre; await tambahkan(t, b); isi(); kabar(b.length + ' TP ditambahkan.'); });
   };
-  el.append(h('div', { class: 'alat' }, h('button', { onclick: () => { const n = ol.children.length; kosong(5); ol.children[n].querySelector('textarea').focus(); } }, 'Tambah 5 baris'), h('button', { onclick: banyak }, 'Tempel banyak TP'))); isi();
+  el.append(h('div', { class: 'alat' }, h('button', { class: 'utama', onclick: tambahSatu }, 'Tambah TP'), h('button', { onclick: banyak }, 'Tempel banyak TP'))); isi();
 };
 
 /* ---------- wali kelas ---------- */
