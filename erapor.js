@@ -104,7 +104,6 @@ async function isiTP(b, nama){
   for (const tk of Object.keys(per)) n += await masukkanTP(m.kunci, +tk, per[tk]);
   if (isi) return { nama, ket: m.nama, teks: (n ? n + ' TP masuk ke ' + K.NAMA : 'semua TP-nya sudah ada di sini') + '.', catatan: lain ? [lain + ' TP dilewati karena untuk semester atau tingkat lain'] : [], blob: null, masuk: true };
   if (!m.tp.length) return { nama, ket: m.nama, teks: 'formatnya masih kosong, dan TP mapel ini di ' + K.NAMA + ' juga belum ada. Isi dulu di menu Tujuan belajar.', catatan: [], blob: null };
-  const pj = m.tp.filter(t => rapi(t.teks).length > 100).length; if (pj) throw new Error(pj + ' TP lebih dari 100 huruf. Perbaiki dulu di menu Tujuan belajar');
   return { nama, ket: 'TP ' + m.nama, teks: m.tp.length + ' TP terisi.', catatan: m.tp.length > 100 ? ['Hanya 100 TP pertama yang muat'] : [], blob: await berkasTP(m, b) };
 }
 function isiNilai(b, nama){
@@ -125,10 +124,11 @@ function isiNilai(b, nama){
   });
   const luar = siswaDi(IX.isi[rid] ? rid : p.rombel_id).filter(q => ikut(p, q.pd_id) && !ada[q.pd_id] && adaNilai(IX.nilai[p.pemb_id + '|' + q.pd_id]));
   if (luar.length) catatan.push(luar.length + ' siswa punya nilai di sini tetapi belum ada di format: ' + luar.map(q => q.nama).join(', ') + '. Ambil data Dapodik di e-Rapor, lalu unduh dan unggah lagi formatnya');
-  if (salah.length) catatan.push(salah.length + ' siswa belum diberi tanda TP, jadi deskripsinya kosong');
-  if (kosong.length) catatan.push(kosong.length + ' siswa belum punya nilai: ' + kosong.join(', ')); if (hilang.length) catatan.push('Tidak ditemukan di mapel ini: ' + hilang.join(', '));
+  /* Impor e-Rapor menimpa apa adanya: baris tanpa tanda TP menghapus deskripsi lama. Terbukti 28 Desember 2026. */
+  const bahaya = []; if (salah.length) bahaya.push(salah.length + ' siswa belum diberi tanda TP, deskripsinya di e-Rapor akan terhapus: ' + salah.join(', ')); if (kosong.length) bahaya.push(kosong.length + ' siswa belum punya nilai di sini, nilai dan deskripsinya di e-Rapor bisa ikut terhapus: ' + kosong.join(', '));
+  if (hilang.length) catatan.push('Tidak ditemukan di mapel ini: ' + hilang.join(', '));
   if (sendiri.length) catatan.push(sendiri.length + ' deskripsi yang ditulis sendiri tidak ikut, karena formatnya tidak menyediakan kolomnya: ' + sendiri.join(', '));
-  return { nama, ket: (IX.rombel[rid] || IX.rombel[p.rombel_id]).nama + ', ' + infoMapel(p).nama_rapor, n, N: sMhs.length, catatan, blob: n ? b.jadi() : null };
+  return { nama, ket: (IX.rombel[rid] || IX.rombel[p.rombel_id]).nama + ', ' + infoMapel(p).nama_rapor, n, N: sMhs.length, catatan, bahaya, blob: n ? b.jadi() : null };
 }
 function isiEkskul(b, nama, judul){
   const K = {}; let hd = 0; b.baris.some(r => { if (r > 12) return true; for (let c = 1; c < 30; c++){ const t = rapi(b.baca(hurufKolom(c) + r)).toUpperCase(); if (t === 'NISN') K.nisn = hurufKolom(c); if (t === 'NILAI') K.nilai = hurufKolom(c); if (/^DESKRIPSI/.test(t)) K.desk = hurufKolom(c); if (/^NAMA EKSKUL/.test(t)) K.eks = hurufKolom(c); if (/^NAMA SISWA/.test(t)) K.nama = hurufKolom(c); } hd = r; return K.nisn && K.nilai; });
@@ -154,21 +154,22 @@ function unduhBanyak(jadi, nama){
   return Promise.all(jadi.map(x => x.blob.arrayBuffer())).then(isi => { const ada = {}; unduh(zip(jadi.map((x, n) => { let nm = x.nama, i = 2; while (ada[nm]) nm = x.nama.replace(/\.xlsx$/i, ' (' + i++ + ').xlsx'); ada[nm] = 1; return [nm, new Uint8Array(isi[n])]; }), 'application/zip'), nama); });
 }
 function laporFormat(out){
-  const jadi = out.filter(x => x.blob);
+  const jadi = out.filter(x => x.blob && !(x.bahaya || []).length);
   return [jadi.length ? h('button', { class: 'utama', onclick: e => sibuk(e.currentTarget, () => unduhBanyak(jadi, 'Untuk e-Rapor ' + D.semester.semester_id + '.zip')) }, 'Unduh ' + jadi.length + ' berkas yang sudah terisi') : null,
-    out.map(x => h('div', { class: 'catatan' + (x.galat ? ' merah' : x.catatan.length || (!x.blob && !x.masuk) ? '' : ' hijau') }, h('b', {}, x.galat ? x.nama : x.ket), ': ', x.galat ? x.galat + '.' : x.teks || (x.n + ' dari ' + x.N + ' siswa terisi.' + (x.info ? ' ' + x.info + '.' : '') + (x.tersimpan === false ? ' Formatnya tidak bisa disimpan di browser ini, jadi harus diunggah lagi nanti.' : '')), x.catatan && x.catatan.length ? h('ul', {}, x.catatan.map(c => h('li', {}, c))) : null))];
+    out.map(x => h('div', { class: 'catatan' + (x.galat ? ' merah' : x.catatan.length || (x.bahaya || []).length || (!x.blob && !x.masuk) ? '' : ' hijau') }, h('b', {}, x.galat ? x.nama : x.ket), ': ', x.galat ? x.galat + '.' : x.teks || (x.n + ' dari ' + x.N + ' siswa terisi.' + (x.info ? ' ' + x.info + '.' : '') + (x.tersimpan === false ? ' Formatnya tidak bisa disimpan di browser ini, jadi harus diunggah lagi nanti.' : '')), x.bahaya && x.bahaya.length ? h('p', {}, h('b', {}, 'Jangan diimpor dulu. '), 'Lengkapi di menu Nilai, lalu unduh.', h('ul', {}, x.bahaya.map(c => h('li', {}, c)))) : null, x.catatan && x.catatan.length ? h('ul', {}, x.catatan.map(c => h('li', {}, c))) : null))];
 }
 async function unduhNilai(p, rid){
   const f = formatTersimpan(p, rid); if (!f) throw new Error('Unggah dulu format nilainya dari e-Rapor.');
   if (Object.keys(S.kotor).length) await kirimSimpanan();
   const x = isiNilai(await bukaBuku(f.buf), f.nama); if (!x.blob) throw new Error('Nilai mapel ini belum ada yang terisi.');
+  if (x.bahaya.length && !await tanya('Deskripsi di e-Rapor bisa terhapus', [h('p', {}, 'Impor e-Rapor menimpa data lama. Tandai minimal satu TP untuk setiap siswa, tercapai atau perlu peningkatan, sebelum mengunduh.'), h('ul', {}, x.bahaya.map(c => h('li', {}, c)))], 'Tetap unduh', true)) return;
   unduh(x.blob, x.nama); kabar(x.n + ' dari ' + x.N + ' siswa terisi.' + (x.catatan.length ? ' ' + x.catatan[0] + '.' : ''));
 }
 /* Baris kecil di menu Tujuan belajar dan Nilai. */
 function barisFormatTP(p, sesudah){
   const m = daftarTP().find(x => x.kunci === p.mapel_kunci), hasil = h('div', { class: 'hasil' });
   return [h('div', { class: 'alat' }, unggahFormat('Unggah format e-Rapor', hasil, isi => { sesudah(); kosongkan(hasil); tambah(hasil, isi); }), h('button', { onclick: e => sibuk(e.currentTarget, async () => {
-    const x = daftarTP().find(y => y.kunci === p.mapel_kunci); if (!x || !x.tp.length) throw new Error('Mapel ini belum punya TP.'); const pj = x.tp.filter(t => rapi(t.teks).length > 100).length; if (pj) throw new Error(pj + ' TP lebih dari 100 huruf. Pendekkan dulu.');
+    const x = daftarTP().find(y => y.kunci === p.mapel_kunci); if (!x || !x.tp.length) throw new Error('Mapel ini belum punya TP.');
     unduh(await berkasTP(x), amanNama('f_tp_' + x.nama) + '.xlsx');
   }) }, 'Unduh TP untuk e-Rapor')), hasil];
 }
@@ -181,18 +182,18 @@ function barisFormatNilai(p, ulang){
 }
 
 LAYAR.erapor = el => {
-  const hasil = h('div', { class: 'hasil' }), tabel = h('div', {}), panjang = m => m.tp.filter(t => rapi(t.teks).length > 100).length, namaTP = m => amanNama('f_tp_' + m.nama) + '.xlsx';
+  const hasil = h('div', { class: 'hasil' }), tabel = h('div', {}), namaTP = m => amanNama('f_tp_' + m.nama) + '.xlsx';
   const tahap = (n, j, ...isi) => h('section', { class: 'tahap' }, h('h2', {}, h('span', {}, n), j), isi);
   const lukis = () => {
-    const tp = daftarTP(), ks = kelas(), siapTP = tp.filter(m => m.tp.length && !panjang(m) && m.tp.length <= 100), siapN = [];
+    const tp = daftarTP(), ks = kelas(), siapTP = tp.filter(m => m.tp.length && m.tp.length <= 100), siapN = [];
     const sel = (m, r) => { const p = pembDi(r.rombel_id).find(x => x.mapel_kunci === m.kunci); if (!p) return '-'; if (!formatTersimpan(p, r.rombel_id)) return h('span', { class: 'kecil' }, 'belum ada format'); siapN.push([p, r]); return h('button', { 'aria-label': 'Unduh nilai ' + m.nama + ' ' + r.nama, onclick: e => sibuk(e.currentTarget, () => unduhNilai(p, r.rombel_id)) }, 'Unduh'); };
-    const badan = h('tbody', {}, tp.map(m => h('tr', {}, h('th', {}, m.nama), h('td', { class: 'ang' }, !m.tp.length ? h('span', { class: 'kecil' }, 'belum ada TP') : panjang(m) ? h('a', { href: '#tp/' + m.pemb, class: 'merah' }, panjang(m) + ' TP terlalu panjang') : h('button', { 'aria-label': 'Unduh TP ' + m.nama, onclick: e => sibuk(e.currentTarget, async () => unduh(await berkasTP(m), namaTP(m))) }, 'Unduh ' + m.tp.length + ' TP')), ks.map(r => h('td', { class: 'ang' }, sel(m, r))))));
+    const badan = h('tbody', {}, tp.map(m => h('tr', {}, h('th', {}, m.nama), h('td', { class: 'ang' }, !m.tp.length ? h('span', { class: 'kecil' }, 'belum ada TP') : h('button', { 'aria-label': 'Unduh TP ' + m.nama, onclick: e => sibuk(e.currentTarget, async () => unduh(await berkasTP(m), namaTP(m))) }, 'Unduh ' + m.tp.length + ' TP')), ks.map(r => h('td', { class: 'ang' }, sel(m, r))))));
     kosongkan(tabel); tambah(tabel, [h('div', { class: 'alat' },
       siapN.length ? h('button', { class: 'utama', onclick: e => sibuk(e.currentTarget, async () => {
         if (Object.keys(S.kotor).length) await kirimSimpanan(); const jadi = [], tahan = [], pakai = {};
-        for (const [p, r] of siapN){ const f = formatTersimpan(p, r.rombel_id), k = f.nama + '|' + p.pemb_id; if (pakai[k]) continue; pakai[k] = 1; try { const x = isiNilai(await bukaBuku(f.buf), f.nama); if (x.blob) jadi.push(x); } catch (er){ tahan.push({ ket: f.nama, catatan: [er.message] }); } }
+        for (const [p, r] of siapN){ const f = formatTersimpan(p, r.rombel_id), k = f.nama + '|' + p.pemb_id; if (pakai[k]) continue; pakai[k] = 1; try { const x = isiNilai(await bukaBuku(f.buf), f.nama); if (x.blob) (x.bahaya.length ? tahan : jadi).push(x); } catch (er){ tahan.push({ ket: f.nama, catatan: [er.message] }); } }
         if (jadi.length) await unduhBanyak(jadi, 'Nilai untuk e-Rapor ' + D.semester.semester_id + '.zip');
-        kosongkan(hasil); tambah(hasil, [h('div', { class: 'catatan' + (tahan.length ? '' : ' hijau') }, h('b', {}, jadi.length + ' berkas nilai diunduh.'), tahan.length ? [' ' + tahan.length + ' tidak ikut:', h('ul', {}, tahan.map(x => h('li', {}, h('b', {}, x.ket), ': ' + x.catatan.join('. '))))] : null)]);
+        kosongkan(hasil); tambah(hasil, [h('div', { class: 'catatan' + (tahan.length ? '' : ' hijau') }, h('b', {}, jadi.length + ' berkas nilai diunduh.'), tahan.length ? [' ' + tahan.length + ' ditahan supaya data di e-Rapor tidak terhapus:', h('ul', {}, tahan.map(x => h('li', {}, h('b', {}, x.ket), ': ' + (x.bahaya || x.catatan).join('. '))))] : null)]);
       }) }, 'Unduh semua nilai (' + siapN.length + ')') : null,
       siapTP.length ? h('button', { onclick: e => sibuk(e.currentTarget, async () => { const z = []; for (const m of siapTP) z.push({ nama: namaTP(m), blob: await berkasTP(m) }); await unduhBanyak(z, 'TP untuk e-Rapor ' + D.semester.semester_id + '.zip'); }) }, 'Unduh semua TP (' + siapTP.length + ' mapel)') : null),
       h('div', { class: 'gulir' }, h('table', { class: 'buku-nilai' }, h('thead', {}, h('tr', {}, h('th', {}, 'Mata pelajaran'), h('th', { class: 'ang' }, 'TP'), ks.map(r => h('th', { class: 'ang' }, r.nama)))), badan))]);

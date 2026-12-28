@@ -190,8 +190,10 @@ async function kirimKeDapodik(hasil, status, matev, maju, batal, satuSaja){
 }
 
 /* ---------- tampilan ---------- */
-LAYAR.dapodik = async el => {
-  el.append(h('h1', {}, 'Dapodik')); const w = h('div', {}); el.append(w);
+LAYAR.dapodik = el => halamanDapodik(el, false);
+LAYAR.kirim = el => halamanDapodik(el, true);
+async function halamanDapodik(el, kirim){
+  el.append(h('h1', {}, kirim ? 'Kirim ke Dapodik' : 'Tarik data Dapodik')); const w = h('div', {}); el.append(w);
   let st = null; try { const r = await fetch('/api/status', { cache: 'no-store', headers: { 'X-Wassele': '1' } }); st = await r.json(); } catch (e){}
   if (!w.isConnected) return;
   if (!st || !st.jembatan){
@@ -219,10 +221,11 @@ LAYAR.dapodik = async el => {
     if (!await tanya('Simpan data ini?', [h('table', { class: 'buku-nilai' }, [['Sekolah', x.sekolah.nama], ['Semester', SMT(sem).nama + ' ' + SMT(sem).ta], ['Siswa', x.siswa.length + (lama ? ' (sebelumnya ' + lama + ')' : '')], ['Kelas', x.rombel.filter(r => r.jenis === '1').map(r => r.nama + ': ' + x.anggota.filter(a => a.rombel_id === r.rombel_id).length + ' siswa').join(', ')], x.hilang ? ['Anggota kelas dilewati', x.hilang + ', karena datanya tidak ada di daftar siswa aktif Dapodik'] : null, ['Kelas mapel pilihan', x.rombel.filter(r => r.jenis !== '1' && r.jenis !== '51').map(r => r.nama + ': ' + x.anggota.filter(a => a.rombel_id === r.rombel_id).length + ' siswa').join(', ') || 'Tidak ada'], ['Ekstrakurikuler', x.rombel.filter(r => r.jenis === '51').length], ['Pembelajaran', x.pembelajaran.length], ['Guru', x.guru.length], ['Pembelajaran tanpa guru', x.pembelajaran.filter(p => !p.ptk_id).length]].filter(Boolean).map(r => h('tr', {}, h('th', {}, r[0]), h('td', {}, r[1])))), h('p', {}, 'Nilai, TP, dan catatan yang sudah diisi tidak dihapus.')], 'Simpan')) return;
     await kirimSimpanan(); delete x.hilang; await panggil('rpr_simpan_dapodik', { p_semester: sem, p_data: x }); semesterPilih = sem; await muat(); kabar('Data dari Dapodik tersimpan.');
   }) }, 'Tarik data'), inf2 = h('span', { class: 'ket' }, D.semester && D.semester.ditarik_pada ? 'Terakhir ditarik ' + new Date(D.semester.ditarik_pada).toLocaleString('id-ID') : '');
-  w.append(h('ol', { class: 'arus' }, ['Dapodik', 'Program ini', 'Online, diisi guru', 'Program ini', 'Dapodik'].map(x => h('li', {}, x))));
-  tambah(w, [langkah(1, 'Sambungkan ke Dapodik', h('details', { open: !st.adaToken }, h('summary', {}, st.adaToken ? 'Token sudah tersimpan di komputer ini' : 'Isi NPSN dan token'), h('p', { class: 'ket' }, 'Token dibuat di Dapodik, menu Pengaturan, Web Service. Token hanya disimpan di komputer ini.'), kolom('Alamat Dapodik', url), kolom('NPSN', npsn), kolom('Token Web Service', tok), b1, info)),
+  if (!kirim) w.append(h('ol', { class: 'arus' }, ['Dapodik', 'Program ini', 'Online, diisi guru', 'Program ini', 'Dapodik'].map(x => h('li', {}, x))));
+  if (!kirim) tambah(w, [langkah(1, 'Sambungkan ke Dapodik', h('details', { open: !st.adaToken }, h('summary', {}, st.adaToken ? 'Token sudah tersimpan di komputer ini' : 'Isi NPSN dan token'), h('p', { class: 'ket' }, 'Token dibuat di Dapodik, menu Pengaturan, Web Service. Token hanya disimpan di komputer ini.'), kolom('Alamat Dapodik', url), kolom('NPSN', npsn), kolom('Token Web Service', tok), b1, info)),
     langkah(2, 'Tarik dari Dapodik, kirim ke online', h('p', { class: 'ket' }, 'Siswa, guru, kelas, ekskul, dan pembelajaran. Setelah ini guru bisa mulai mengisi.'), h('div', { class: 'alat' }, pilihan(Object.keys(ops).sort().reverse().map(s => [s, SMT(s).nama + ' ' + SMT(s).ta]), sem, v => { sem = v; }, 'Semester yang ditarik'), b2, inf2))]);
-  if (!D.semester) return;
+  if (!kirim || !D.semester) return;
+  if (!st.adaToken) w.append(h('p', { class: 'catatan' }, 'Komputer ini belum tersambung ke Dapodik. ', h('a', { href: '#dapodik' }, 'Sambungkan dulu')));
 
   let hasil = [], matev = [], stop = false; const area = h('div', {}), pil = pilihan([['', 'Semua kelas']].concat(kelas().map(r => [r.rombel_id, namaKelas(r)])), '', () => {}, 'Kelas');
   const prog = h('div', { class: 'maju', hidden: true }, h('progress', { max: 1, value: 0 }), h('span', {}));
@@ -273,8 +276,8 @@ LAYAR.dapodik = async el => {
   }
   const berkas = h('input', { type: 'file', accept: '.json', hidden: true, onchange: () => sibuk(bk, async () => { const f = berkas.files[0]; berkas.value = ''; if (!f) return; let c; try { c = JSON.parse(await f.text()); } catch (e){ throw new Error('File cadangan tidak bisa dibaca.'); } try { const n = await pulihkan(c, maju); if (n >= 0) kabar(n ? n + ' nilai lama sudah kembali di Dapodik.' : 'Isi Dapodik sudah sama dengan cadangan.'); kosongkan(area); } finally { prog.hidden = true; } }) });
   const bk = h('button', { onclick: () => berkas.click() }, 'Pilih file cadangan');
-  tambah(w, [langkah(3, 'Ambil nilai dari online', h('p', { class: 'ket' }, 'Setelah guru selesai mengisi, ambil hasilnya ke komputer ini.'), h('div', { class: 'alat' }, b3), info3),
-    langkah(4, 'Periksa, lalu kirim ke Dapodik', h('p', { class: 'ket' }, 'Yang dikirim hanya angka nilai akhir, sama seperti e-Rapor resmi. Deskripsi tetap untuk rapor cetak. Pemeriksaan hanya membaca, tidak ada yang terkirim sebelum Anda menekan tombol kirim.'), h('div', { class: 'alat' }, pil, bp), prog, area),
+  tambah(w, [langkah(1, 'Ambil nilai dari online', h('p', { class: 'ket' }, 'Setelah guru selesai mengisi, ambil hasilnya ke komputer ini.'), h('div', { class: 'alat' }, b3), info3),
+    langkah(2, 'Periksa, lalu kirim ke Dapodik', h('p', { class: 'ket' }, 'Yang dikirim hanya angka nilai akhir, sama seperti e-Rapor resmi. Deskripsi tetap untuk rapor cetak. Pemeriksaan hanya membaca, tidak ada yang terkirim sebelum Anda menekan tombol kirim.'), h('div', { class: 'alat' }, pil, bp), prog, area),
     h('details', { class: 'riwayat' }, h('summary', {}, 'Kembalikan nilai lama dari cadangan'), h('p', { class: 'ket' }, 'Setiap pengiriman membuat cadangan di folder jembatan\\cadangan. Pakai ini kalau nilai yang terlanjur diganti ternyata salah.'), bk, berkas)]);
   panggil('rpr_log_daftar').then(l => { if (l.length && w.isConnected) w.append(h('details', { class: 'riwayat' }, h('summary', {}, 'Riwayat'), h('ul', {}, l.map(x => h('li', {}, new Date(x.waktu).toLocaleString('id-ID') + ', ' + x.oleh + ': ' + x.aksi + (x.rinci.baru != null ? ' (' + x.rinci.baru + ' baru, ' + x.rinci.diperbarui + ' diperbarui, ' + x.rinci.gagal + ' gagal)' : x.rinci.jumlah != null ? ' (' + x.rinci.jumlah + ' nilai)' : '')))))); }).catch(() => {});
-};
+}
