@@ -23,7 +23,7 @@ async function dapo(ep, sem, q){
   return rows;
 }
 const bersih = v => { const t = rapi(v); return /^(null|-)$/i.test(t) ? '' : t; };
-const URUT = [[/agama/i, 1], [/pancasila/i, 2], [/bahasa indonesia/i, 3], [/matematika/i, 4], [/alam|\bipa\b/i, 5], [/sosial|\bips\b/i, 6], [/bahasa inggris/i, 7], [/jasmani|pjok/i, 8], [/informatika/i, 9], [/seni|prakarya|musik|tari|rupa|teater/i, 10], [/koding|artifisial/i, 11], [/muatan lokal|daerah|makassar/i, 20]];
+const URUT = [[/agama/i, 1], [/pancasila/i, 2], [/bahasa indonesia/i, 3], [/matematika/i, 4], [/alam|\bipa\b/i, 5], [/sosial|\bips\b/i, 6], [/bahasa inggris/i, 7], [/jasmani|pjok/i, 8], [/koding|artifisial/i, 30], [/muatan lokal|daerah|makassar/i, 11], [/seni|prakarya|musik|tari|rupa|teater/i, 9], [/informatika/i, 10]];
 
 function ubahBentuk(sek, gtk, pd, rombel, sem){
   const idGuru = {}, guru = gtk.map(g => { if (g.ptk_terdaftar_id) idGuru[g.ptk_terdaftar_id] = g.ptk_id; return { ptk_id: g.ptk_id, nama: bersih(g.nama), nip: bersih(g.nip), jenis: bersih(g.jenis_ptk_id_str) }; }).filter(g => g.ptk_id && g.nama);
@@ -46,7 +46,7 @@ function ubahBentuk(sek, gtk, pd, rombel, sem){
     biodata: { tempat_lahir: bersih(s.tempat_lahir), tanggal_lahir: bersih(s.tanggal_lahir).slice(0, 10), agama: bersih(s.agama_id_str), anak_ke: bersih(s.anak_keberapa), alamat: [bersih(s.alamat_jalan), bersih(s.desa_kelurahan), bersih(s.kecamatan)].filter(Boolean).join(', '), telepon: bersih(s.nomor_telepon_seluler || s.nomor_telepon_rumah), sekolah_asal: bersih(s.sekolah_asal), tanggal_masuk: bersih(s.tanggal_masuk_sekolah).slice(0, 10),
       ayah: bersih(s.nama_ayah), kerja_ayah: bersih(s.pekerjaan_ayah_id_str), ibu: bersih(s.nama_ibu), kerja_ibu: bersih(s.pekerjaan_ibu_id_str), wali: bersih(s.nama_wali), kerja_wali: bersih(s.pekerjaan_wali_id_str) } }));
   const punya = {}; out.siswa.forEach(s => { punya[s.pd_id] = 1; }); out.hilang = out.anggota.filter(a => !punya[a.pd_id]).length; out.anggota = out.anggota.filter(a => punya[a.pd_id]);
-  out.sekolah = { nama: bersih(sek.nama), npsn: bersih(sek.npsn), alamat: [bersih(sek.alamat_jalan), bersih(sek.desa_kelurahan)].filter(Boolean).join(', '), kecamatan: bersih(sek.kecamatan), kabupaten: bersih(sek.kabupaten_kota), provinsi: bersih(sek.provinsi) };
+  out.sekolah = { nama: bersih(sek.nama), npsn: bersih(sek.npsn), alamat: bersih(sek.alamat_jalan), desa: bersih(sek.desa_kelurahan), website: bersih(sek.website), email: bersih(sek.email), kecamatan: bersih(sek.kecamatan), kabupaten: bersih(sek.kabupaten_kota), provinsi: bersih(sek.provinsi) };
   return out;
 }
 
@@ -213,7 +213,7 @@ LAYAR.dapodik = async el => {
     const x = ubahBentuk(sek, gtk, pd, rb, sem), ks = x.rombel.filter(r => r.jenis === '1').length; jalan('');
     if (!ks || !x.siswa.length || !x.pembelajaran.length) throw new Error('Data semester ' + SMT(sem).nama + ' ' + SMT(sem).ta + ' di Dapodik masih kosong. Tidak ada yang diganti.');
     const lama = D.semester && D.semester.semester_id === sem ? D.siswa.length : 0;
-    if (!await tanya('Simpan data ini?', [h('table', { class: 'buku-nilai' }, [['Sekolah', x.sekolah.nama], ['Semester', SMT(sem).nama + ' ' + SMT(sem).ta], ['Siswa', x.siswa.length + (lama ? ' (sebelumnya ' + lama + ')' : '')], ['Kelas', ks], ['Ekstrakurikuler', x.rombel.length - ks], ['Pembelajaran', x.pembelajaran.length], ['Guru', x.guru.length], ['Pembelajaran tanpa guru', x.pembelajaran.filter(p => !p.ptk_id).length]].map(r => h('tr', {}, h('th', {}, r[0]), h('td', {}, r[1])))), h('p', {}, 'Nilai, TP, dan catatan yang sudah diisi tidak dihapus.')], 'Simpan')) return;
+    if (!await tanya('Simpan data ini?', [h('table', { class: 'buku-nilai' }, [['Sekolah', x.sekolah.nama], ['Semester', SMT(sem).nama + ' ' + SMT(sem).ta], ['Siswa', x.siswa.length + (lama ? ' (sebelumnya ' + lama + ')' : '')], ['Kelas', x.rombel.filter(r => r.jenis === '1').map(r => r.nama + ': ' + x.anggota.filter(a => a.rombel_id === r.rombel_id).length + ' siswa').join(', ')], x.hilang ? ['Anggota kelas dilewati', x.hilang + ', karena datanya tidak ada di daftar siswa aktif Dapodik'] : null, ['Ekstrakurikuler', x.rombel.length - ks], ['Pembelajaran', x.pembelajaran.length], ['Guru', x.guru.length], ['Pembelajaran tanpa guru', x.pembelajaran.filter(p => !p.ptk_id).length]].filter(Boolean).map(r => h('tr', {}, h('th', {}, r[0]), h('td', {}, r[1])))), h('p', {}, 'Nilai, TP, dan catatan yang sudah diisi tidak dihapus.')], 'Simpan')) return;
     await kirimSimpanan(); delete x.hilang; await panggil('rpr_simpan_dapodik', { p_semester: sem, p_data: x }); semesterPilih = sem; await muat(); kabar('Data dari Dapodik tersimpan.');
   }) }, 'Tarik data'), inf2 = h('span', { class: 'ket' }, D.semester && D.semester.ditarik_pada ? 'Terakhir ditarik ' + new Date(D.semester.ditarik_pada).toLocaleString('id-ID') : '');
   w.append(h('ol', { class: 'arus' }, ['Dapodik', 'Program ini', 'Online, diisi guru', 'Program ini', 'Dapodik'].map(x => h('li', {}, x))));
