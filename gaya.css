@@ -200,6 +200,24 @@ body:not(.dalam){background:var(--latar) linear-gradient(var(--rangka),var(--ran
   .buku-nilai th,.buku-nilai td{padding:9px 8px}.buku-nilai th:first-child{padding-left:12px}.rekap td.ang{padding:6px 3px}.rekap td.ang:last-child{padding-right:10px}.rekap a{padding:5px 2px;font-size:14px}.grup-kosong summary{display:grid;grid-template-columns:1fr auto}.grup-kosong summary span{grid-row:2;grid-column:1/-1}
 }
 
+/* input nilai: daftar angka di kiri, capaian siswa yang dipilih di kanan */
+.siswa.isi-nilai>li{grid-template-columns:30px minmax(0,1fr) 72px auto;gap:2px 12px;padding-top:9px;padding-bottom:9px}
+.isi-nilai .no,.isi-nilai .angka,.isi-nilai .buka{grid-row:1/3}.isi-nilai .no{grid-column:1}.isi-nilai .nm{grid-column:2;grid-row:1;align-self:end}.isi-nilai .angka{grid-column:3}.isi-nilai .buka{grid-column:4}
+.isi-nilai .st{grid-column:2;grid-row:2;align-self:start;font-size:14px;color:var(--redup)}.st.siap{color:var(--hijau)}.st.kurang{color:var(--emas3);font-weight:600}
+.dua-lajur{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:20px;align-items:start}
+.capaian{background:var(--putih);border:1px solid var(--garis);border-radius:12px;padding:18px 20px}.dua-lajur .sisi{position:sticky;top:78px;margin-top:14px}.sisi .capaian{display:flex;flex-direction:column;padding-bottom:16px}.sisi .capaian header{flex:none}.sisi .daftar-tp{flex:0 1 auto;min-height:120px;overflow-y:auto;margin:0 -20px;padding:0 20px}.sisi .hasil-tp{flex:none;margin:0 -20px;padding:14px 20px 0;border-top:1px solid var(--garis2)}
+.capaian header{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;margin-bottom:16px}.capaian h2{overflow-wrap:anywhere}.capaian h3{font-size:16px;margin:0 0 6px}.geser{display:flex;gap:8px}
+.tanya{display:flex;justify-content:space-between;gap:12px;align-items:baseline}.capaian .tanya+.ket{margin-bottom:0}
+.tp-siswa{list-style:none;margin:6px 0 16px;padding:0;counter-reset:n}.siswa .tp-siswa li,.tp-siswa li{counter-increment:n;display:grid;grid-template-columns:22px minmax(0,1fr);gap:8px;align-items:start;padding:12px 0;border-bottom:1px solid var(--garis)}.tp-siswa li::before{content:counter(n) ".";color:var(--redup)}.tp-siswa p{margin:0;line-height:1.4}.tp-siswa .ruas{grid-column:2}
+.tp-siswa .ruas button{padding:4px 14px;min-height:42px;font-size:15px}.ruas .zt[aria-pressed=true]{background:var(--hijau);border-color:var(--hijau);color:#fff}.ruas .zr[aria-pressed=true]{background:var(--emas);border-color:#b98500;color:#33240a}
+.kutipan p{margin:0;font:14.5px/1.45 Rapor,'DejaVu Sans Condensed',Arial,sans-serif;overflow-wrap:anywhere}.kutipan .hampa{color:var(--redup)}
+.capaian .kutipan{border:1px solid var(--tinta);background:#fff;padding:8px 12px}.capaian .kutipan p{font-size:14px;line-height:1.35}.capaian .kutipan~*{margin:10px 0 0}.sisi .hasil-tp{padding-top:12px}.sisi header{margin-bottom:10px}
+@media (min-width:1101px){.isi-nilai li.kini{background:var(--muda)}.isi-nilai li.kini .buka{visibility:hidden}}
+@media (max-width:1100px){.dua-lajur{display:block}.dua-lajur .sisi{display:none}.isi-nilai .capaian{grid-column:1/-1;grid-row:3;margin:10px -14px -9px;border-width:1px 0 0;border-radius:0;background:var(--abu);scroll-margin-top:90px}}
+.lihat-desk td{vertical-align:top}.lihat-desk tbody th{min-width:170px;max-width:240px;vertical-align:top;font-weight:600;white-space:normal}.lihat-desk th small,.lihat-desk th a{display:block;font-weight:400;font-size:14px}.lihat-desk td:last-child{min-width:260px;width:100%}.lihat-desk tr.kurang>*,.buku-nilai.lihat-desk tr.kurang:hover>*{background:#fff8e3}.tanda{color:var(--emas3);display:block}
+@media (max-width:760px){.isi-nilai .no{align-self:start;padding-top:10px}.isi-nilai .buka{padding:8px 10px;font-size:15px}.siswa.isi-nilai>li{grid-template-columns:22px minmax(0,1fr) 62px auto;gap:2px 8px}.isi-nilai .angka{width:60px}.capaian{padding:14px}.geser{width:100%}.geser button{flex:1}.tp-siswa .ruas{display:flex}.tp-siswa .ruas button{flex:1 1 auto;padding:4px 6px}.pilih-siswa{display:grid;grid-template-columns:1fr 1fr}.pilih-siswa select{grid-column:1/-1;grid-row:1;width:100%}
+  .lihat-desk,.lihat-desk tbody,.lihat-desk tr{display:block;width:100%}.lihat-desk thead{display:none}.lihat-desk tr{display:grid;grid-template-columns:26px minmax(0,1fr) 44px;border-bottom:1px solid var(--garis)}.lihat-desk tr>*{border:0}.lihat-desk tbody th{max-width:none;min-width:0;padding-left:4px}.lihat-desk td:last-child{grid-column:1/-1;min-width:0;padding-top:0;padding-left:12px}.lihat-desk td.ang{font-weight:600;font-size:17px}}
+
 /* rapor cetak: mengikuti tata letak e-Rapor SMP */
 @font-face{font-family:Rapor;font-weight:400;src:url(huruf/dejavu-cond.woff2) format('woff2')}
 @font-face{font-family:Rapor;font-weight:700;src:url(huruf/dejavu-cond-bold.woff2) format('woff2')}

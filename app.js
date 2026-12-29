@@ -257,6 +257,7 @@ const IKON = {
   kosong: '<path d="M4 4h16v16H4zM4 12h16M12 4v16"/><path d="M15 16h2" stroke-width="3"/>',
   tp: '<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/>',
   wali: '<circle cx="9" cy="8" r="3.500"/><path d="M3 20c0-4 2.500-6 6-6s6 2 6 6M16 5a3.500 3.500 0 010 6.500M18 14.500c2 .8 3 2.500 3 5.500"/>',
+  pratinjau: '<path d="M5 3h9l5 5v13H5zM14 3v5h5"/><path d="M8.500 12.500h7M8.500 16h5"/>',
   leger: '<path d="M4 4h16v16H4zM9 4v16M4 9h16M14 9v11"/>',
   cetak: '<path d="M7 9V4h10v5M7 17H4v-8h16v8h-3M7 14h10v6H7z"/>',
   dapodik: '<path d="M4 8h13l-3-3M20 16H7l3 3"/>',
@@ -278,7 +279,7 @@ const MENU = [
   ['dapodik', 'Tarik data Dapodik', () => operator(), 'Persiapan'], ['atur', 'Pengaturan', () => operator(), 'Persiapan'],
   ['tp', 'Tujuan belajar', () => pembSaya().length, 'Pengisian'], ['nilai', 'Nilai', () => pembSaya().length, 'Pengisian'],
   ['koku', 'Kokurikuler', () => kelasKoku().length, 'Pengisian'], ['ekskul', 'Ekstrakurikuler', () => eksSaya().length, 'Pengisian'], ['wali', 'Kehadiran dan catatan', () => kelasWali().length, 'Pengisian'],
-  ['progres', 'Progres pengisian', () => pembSaya().length || kelasKoku().length, 'Pemeriksaan'], ['kosong', 'Nilai kosong', () => pembSaya().length, 'Pemeriksaan'], ['leger', 'Leger', () => kelasWali().length, 'Pemeriksaan'],
+  ['progres', 'Progres pengisian', () => pembSaya().length || kelasKoku().length, 'Pemeriksaan'], ['kosong', 'Nilai kosong', () => pembSaya().length, 'Pemeriksaan'], ['pratinjau', 'Pratinjau deskripsi', () => pembSaya().length || kelasWali().length, 'Pemeriksaan'], ['leger', 'Leger', () => kelasWali().length, 'Pemeriksaan'],
   ['kirim', 'Kirim ke Dapodik', () => operator(), 'Penyelesaian'], ['erapor', 'Ke e-Rapor', () => operator(), 'Penyelesaian'], ['cetak', 'Cetak rapor', () => kelasWali().length, 'Penyelesaian']
 ];
 function isiMenu(){
@@ -393,49 +394,86 @@ LAYAR.kosong = el => {
     h('div', { class: 'alat saring' }, cari, pilihan([['', 'Semua kelas']].concat(kelas().map(r => [r.nama, r.nama])), PK.kelas, v => { PK.kelas = v; isi(); }, 'Kelas'), pilihan([['mapel', 'Urut per mapel'], ['siswa', 'Urut per siswa']], PK.cara, v => { PK.cara = v; isi(); }, 'Urutan')), badan]); hitung(); isi();
 };
 
-/* ---------- nilai ---------- */
+/* ---------- nilai ----------
+   Kiri: angka semua siswa. Kanan (di HP: di bawah nama siswa): TP siswa yang dipilih dengan kalimat utuh,
+   dan deskripsi yang akan tercetak. Tidak ada kode angka atau ketukan bertingkat yang harus dihafal. */
+const alinea = n => deskripsi(n).split(/\s+(?=Perlu (?:peningkatan|penguatan) dalam )/).filter(Boolean);
+const kutipan = n => { const a = alinea(n); return h('div', { class: 'kutipan' }, a.length ? a.map(x => h('p', {}, x)) : h('p', { class: 'hampa' }, 'Belum ada deskripsi.')); };
+/* TP yang dipilih tetapi tidak muat dalam batas huruf deskripsi, jadi tidak ikut tercetak. */
+const tidakMuat = n => { if (!n || n.teks) return []; const d = deskripsi(n); return D.tp.filter(t => (n.tp_t.indexOf(t.id) >= 0 || n.tp_r.indexOf(t.id) >= 0) && d.indexOf(potongTP(t.teks)) < 0); };
+const keadaan = (n, adaTP) => {
+  if (n && n.teks) return ['Deskripsi ditulis sendiri', 'siap'];
+  if (n && (n.tp_t.length || n.tp_r.length)) return [[n.tp_t.length ? n.tp_t.length + ' tercapai' : '', n.tp_r.length ? n.tp_r.length + ' perlu peningkatan' : ''].filter(Boolean).join(', '), 'siap'];
+  return [adaTP ? 'TP belum dipilih' : 'Deskripsi belum ada', adaNilai(n) ? 'kurang' : ''];
+};
 LAYAR.nilai = (el, a) => {
-  const milik = pembSaya(), p = milik.find(x => x.pemb_id === a[0]) || milik[0], tps = tpUntuk(p), siswa = siswaDi(p.rombel_id), kunci = terkunci();
-  const jumlah = h('span', { class: 'ket' });
+  const milik = pembSaya(), p = milik.find(x => x.pemb_id === a[0]) || milik[0], tps = tpUntuk(p), siswa = siswaDi(p.rombel_id), kunci = terkunci(), lebar = window.matchMedia('(min-width:1101px)');
+  const jumlah = h('span', { class: 'ket' }), N = s => rekam('nilai', p.pemb_id, s.pd_id), simpan = s => { ubah('nilai', p.pemb_id, s.pd_id); hitung(); segar(s); };
   const hitung = () => { jumlah.textContent = siswa.filter(s => lengkap(IX.nilai[p.pemb_id + '|' + s.pd_id])).length + ' dari ' + siswa.length + ' siswa lengkap'; };
+  const belum = () => siswa.filter(s => { const r = N(s); return adaNilai(r) && !r.teks && !r.tp_t.length && !r.tp_r.length; });
   tambah(el, [h('div', { class: 'judul' }, h('h1', {}, infoMapel(p).nama_rapor), pilihan(milik.map(x => [x.pemb_id, IX.rombel[x.rombel_id].nama + ', ' + infoMapel(x).nama_rapor]), p.pemb_id, v => buka('nilai', v), 'Kelas dan mapel')),
     h('div', { class: 'alat' }, jumlah, kunci ? h('span', { class: 'cap' }, 'Dikunci operator') : [
       h('button', { onclick: () => tempel() }, 'Tempel dari Excel'),
-      tps.length ? h('button', { onclick: () => { let n = 0; siswa.forEach(s => { const r = rekam('nilai', p.pemb_id, s.pd_id); if (adaNilai(r) && !r.teks && !r.tp_t.length && !r.tp_r.length){ r.tp_t = tps.map(t => t.id); ubah('nilai', p.pemb_id, s.pd_id); n++; } }); kabar(n ? n + ' siswa ditandai tercapai semua. Ubah yang perlu peningkatan.' : 'Tidak ada siswa yang TP-nya masih kosong.'); isi(); } }, 'Tandai TP kosong sebagai tercapai') : null])]);
+      tps.length ? h('button', { onclick: async () => {
+        const b = belum(); if (!b.length) return kabar('Tidak ada siswa bernilai yang TP-nya belum dipilih.');
+        if (!await tanya('Anggap semua TP tercapai?', h('p', {}, b.length + ' siswa sudah punya nilai tetapi TP-nya belum dipilih. Semua TP-nya akan ditandai tercapai. Setelah itu buka siswa yang perlu peningkatan, lalu ubah TP-nya.'), 'Tandai tercapai')) return;
+        b.forEach(s => { N(s).tp_t = tps.map(t => t.id); ubah('nilai', p.pemb_id, s.pd_id); }); kabar(b.length + ' siswa ditandai tercapai semua. Ubah yang perlu peningkatan.'); isi();
+      } }, 'Isi TP yang belum dipilih') : null],
+      h('a', { class: 'tombol', href: '#pratinjau/mapel/' + p.pemb_id }, 'Lihat semua deskripsi'))]);
   if (!tps.length) el.append(h('p', { class: 'catatan' }, 'Belum ada tujuan pembelajaran untuk mapel ini, jadi deskripsi belum bisa disusun otomatis. ', h('a', { href: '#tp/' + p.pemb_id }, 'Isi tujuan pembelajaran')));
-  else el.append(h('details', { class: 'kunci-tp' }, h('summary', {}, 'Daftar TP dan cara menandainya'), h('p', {}, 'Ketuk TP sekali untuk ', h('b', { class: 'tk t' }, 'tercapai'), ', dua kali untuk ', h('b', { class: 'tk r' }, 'perlu peningkatan'), ', tiga kali untuk mengosongkan.'), h('ol', {}, tps.map(t => h('li', {}, t.teks)))));
   el.append(barisFormatNilai(p, gambar));
-  const badan = h('ol', { class: 'siswa' }); el.append(badan);
+  const badan = h('ol', { class: 'siswa isi-nilai' }), panel = h('section', { class: 'capaian', 'aria-label': 'Capaian siswa' }), sisi = h('div', { class: 'sisi' }), LI = {};
+  el.append(h('div', { class: 'dua-lajur' }, badan, sisi));
+  let kini = siswa.find(s => s.pd_id === a[1]) || null;
 
-  function baris(s, i){
-    const r = rekam('nilai', p.pemb_id, s.pd_id), li = h('li', {});
-    const inp = h('input', { class: 'angka', inputmode: 'numeric', maxlength: 3, value: r.nilai == null ? '' : r.nilai, disabled: kunci, 'aria-label': 'Nilai ' + s.nama,
-      oninput: () => { const v = inp.value.trim(); const ok = v === '' || (/^\d{1,3}$/.test(v) && +v <= 100); inp.classList.toggle('salah', !ok); if (!ok) return; r.nilai = v === '' ? null : +v; ubah('nilai', p.pemb_id, s.pd_id); teks(); hitung(); },
-      onkeydown: e => { if (e.key === 'Enter' || e.key === 'ArrowDown' || e.key === 'ArrowUp'){ e.preventDefault(); const x = [].slice.call(badan.querySelectorAll('.angka')), t = x[x.indexOf(inp) + (e.key === 'ArrowUp' ? -1 : 1)]; if (t){ t.focus(); t.select(); } } } });
-    const chip = h('div', { class: 'chip' }), desk = h('p', { class: 'desk' });
-    const gantiChip = () => {
-      kosongkan(chip); if (r.teks) return;
-      tps.forEach((t, n) => { const st = r.tp_t.indexOf(t.id) >= 0 ? 't' : r.tp_r.indexOf(t.id) >= 0 ? 'r' : '';
-        chip.append(h('button', { type: 'button', class: 'tk ' + st, disabled: kunci, title: t.teks, 'aria-label': 'TP ' + (n + 1) + ', ' + (st === 't' ? 'tercapai' : st === 'r' ? 'perlu peningkatan' : 'belum ditandai') + ': ' + t.teks, onclick: () => {
-          r.tp_t = r.tp_t.filter(x => x !== t.id); r.tp_r = r.tp_r.filter(x => x !== t.id);
-          if (st === '') r.tp_t.push(t.id); else if (st === 't') r.tp_r.push(t.id);
-          ubah('nilai', p.pemb_id, s.pd_id); gantiChip(); teks(); hitung(); const b = chip.children[n]; if (b) b.focus();
-        } }, String(n + 1))); });
-    };
-    const teks = () => {
-      const d = deskripsi(r); kosongkan(desk);
-      if (d) tambah(desk, [d.length > BATAS ? h('b', { class: 'merah' }, 'Kepanjangan ' + (d.length - BATAS) + ' huruf. ') : null, r.teks ? h('em', {}, r.oleh === 'Dapodik' ? 'Dari Dapodik: ' : 'Ditulis sendiri: ') : null, d, ' ']);
-      else if (adaNilai(r)) desk.append(h('b', { class: 'merah' }, 'Deskripsi belum ada. '));
-      if (!kunci && (d || adaNilai(r))) tambah(desk, [h('button', { type: 'button', class: 'taut', onclick: tulisSendiri }, r.teks ? 'Ubah' : 'Tulis sendiri'), r.teks && tps.length ? [' ', h('button', { type: 'button', class: 'taut', onclick: () => { r.teks = null; ubah('nilai', p.pemb_id, s.pd_id); gantiChip(); teks(); hitung(); } }, 'Pakai TP')] : null]);
-    };
-    async function tulisSendiri(){
-      const sisa = h('small', {}), ta = h('textarea', { rows: 6, maxlength: BATAS, oninput: () => { sisa.textContent = ta.value.length + ' dari ' + BATAS + ' huruf'; } }); ta.value = deskripsi(r).slice(0, BATAS); sisa.textContent = ta.value.length + ' dari ' + BATAS + ' huruf';
-      if (await dialog('Deskripsi ' + s.nama, [ta, sisa], [{ teks: 'Batal', nilai: () => false }, { teks: 'Pakai deskripsi ini', utama: true }])){ r.teks = rapi(ta.value) || null; if (r.oleh === 'Dapodik') r.oleh = ''; ubah('nilai', p.pemb_id, s.pd_id); gantiChip(); teks(); hitung(); }
-    }
-    gantiChip(); teks();
-    tambah(li, [h('span', { class: 'no' }, i + 1), h('b', { class: 'nm' }, s.nama), inp, chip, desk]); return li;
+  const segar = s => { const x = LI[s.pd_id]; if (!x) return; const k = keadaan(N(s), tps.length); x.st.textContent = k[0]; x.st.className = 'st ' + k[1]; if (kini === s && x.pratinjau) x.pratinjau(); };
+  /* Di laptop tinggi panel mengikuti sisa layar, supaya deskripsinya selalu terlihat dan yang bergulir hanya daftar TP. */
+  const ukur = () => { panel.style.maxHeight = lebar.matches ? Math.max(440, window.innerHeight - Math.max(78, sisi.getBoundingClientRect().top) - 14) + 'px' : ''; };
+  const ikutLayar = () => { if (badan.isConnected) ukur(); else { window.removeEventListener('scroll', ikutLayar); window.removeEventListener('resize', ikutLayar); } }; window.addEventListener('scroll', ikutLayar, { passive: true }); window.addEventListener('resize', ikutLayar);
+  function tandai(){
+    siswa.forEach(s => { const x = LI[s.pd_id], ini = s === kini; x.li.classList.toggle('kini', ini); x.btn.setAttribute('aria-expanded', ini ? 'true' : 'false'); x.btn.textContent = ini && !lebar.matches ? 'Tutup' : 'Capaian'; });
+    ukur(); if (lebar.matches) sisi.append(panel); else if (kini) LI[kini.pd_id].li.append(panel); else panel.remove();
   }
-  const isi = () => { kosongkan(badan); siswa.forEach((s, i) => badan.append(baris(s, i))); hitung(); };
+  function pilih(s, gulir){ kini = s; if (s) lukis(s); tandai(); if (gulir && s) (lebar.matches ? LI[s.pd_id].li : panel).scrollIntoView({ block: lebar.matches ? 'nearest' : 'start' }); }
+
+  function lukis(s){
+    const r = N(s), i = siswa.indexOf(s), hasil = h('div', { class: 'hasil-tp' }), daftar = h('div', { class: 'daftar-tp' });
+    const geser = (n, teks) => { const t = siswa[i + n]; return h('button', { type: 'button', disabled: !t, onclick: () => { pilih(t, true); const b = panel.querySelector('.geser button:' + (n < 0 ? 'first' : 'last') + '-child'); if (b && !b.disabled) b.focus({ preventScroll: true }); } }, teks); };
+    const gambarHasil = () => {
+      const d = deskripsi(r), lewat = tidakMuat(r); kosongkan(hasil);
+      tambah(hasil, [h('div', { class: 'tanya' }, h('h3', {}, 'Yang tercetak di rapor'), kunci ? null : h('button', { type: 'button', class: 'taut', onclick: () => tulisSendiri(s) }, r.teks ? 'Ubah tulisan' : 'Tulis sendiri')), kutipan(r),
+        d.length > BATAS ? h('p', { class: 'merah' }, 'Kepanjangan ' + (d.length - BATAS) + ' huruf. Pendekkan dulu.') : null,
+        lewat.length ? h('p', { class: 'catatan' }, lewat.length + ' TP tidak ikut tercetak karena deskripsi paling panjang ' + BATAS + ' huruf: ' + lewat.map(t => 'nomor ' + (tps.indexOf(t) + 1)).join(', ') + '.') : null]);
+    };
+    const gambarTP = () => {
+      kosongkan(daftar);
+      if (r.teks){ tambah(daftar, [h('p', { class: 'catatan' }, (r.oleh === 'Dapodik' ? 'Deskripsi ini dari Dapodik' : 'Deskripsi ini ditulis sendiri') + ', jadi pilihan TP tidak dipakai.', tps.length && !kunci ? [' ', h('button', { type: 'button', class: 'taut', onclick: () => { r.teks = null; simpan(s); gambarTP(); } }, 'Susun dari TP saja')] : null)]); return; }
+      if (!tps.length) return;
+      const setel = (t, z) => { r.tp_t = r.tp_t.filter(x => x !== t.id); r.tp_r = r.tp_r.filter(x => x !== t.id); if (z) r['tp_' + z].push(t.id); };
+      tambah(daftar, [h('div', { class: 'tanya' }, h('h3', {}, 'Tujuan pembelajaran'), kunci ? null : h('button', { type: 'button', class: 'taut', onclick: () => { tps.forEach(t => setel(t, 't')); simpan(s); gambarTP(); } }, 'Semua tercapai')),
+        h('p', { class: 'ket' }, 'TP yang tidak dipilih tidak disebut di rapor.'),
+        h('ol', { class: 'tp-siswa' }, tps.map((t, n) => {
+          const z0 = r.tp_t.indexOf(t.id) >= 0 ? 't' : r.tp_r.indexOf(t.id) >= 0 ? 'r' : '';
+          return h('li', {}, h('p', {}, t.teks), h('span', { class: 'ruas', role: 'group', 'aria-label': 'TP ' + (n + 1) }, [['t', 'Tercapai'], ['r', 'Perlu peningkatan']].map((z, k) => h('button', { type: 'button', class: 'z' + z[0], disabled: kunci, 'aria-pressed': z0 === z[0] ? 'true' : 'false', onclick: () => { setel(t, z0 === z[0] ? '' : z[0]); simpan(s); gambarTP(); const b = daftar.querySelectorAll('.tp-siswa li')[n].querySelectorAll('button')[k]; if (b) b.focus({ preventScroll: true }); } }, z[1]))));
+        }))]);
+    };
+    LI[s.pd_id].pratinjau = gambarHasil; kosongkan(panel); gambarTP(); gambarHasil();
+    tambah(panel, [h('header', {}, h('h2', {}, s.nama), h('span', { class: 'geser' }, geser(-1, 'Sebelumnya'), geser(1, 'Berikutnya'))), daftar, hasil]);
+  }
+  async function tulisSendiri(s){
+    const r = N(s), sisa = h('small', {}), ta = h('textarea', { rows: 6, maxlength: BATAS, oninput: () => { sisa.textContent = ta.value.length + ' dari ' + BATAS + ' huruf'; } }); ta.value = deskripsi(r).slice(0, BATAS); sisa.textContent = ta.value.length + ' dari ' + BATAS + ' huruf';
+    if (await dialog('Deskripsi ' + s.nama, [ta, sisa], [{ teks: 'Batal', nilai: () => false }, { teks: 'Pakai deskripsi ini', utama: true }])){ r.teks = rapi(ta.value) || null; if (r.oleh === 'Dapodik') r.oleh = ''; simpan(s); lukis(s); tandai(); }
+  }
+  function baris(s, i){
+    const r = N(s), st = h('span', { class: 'st' }), btn = h('button', { type: 'button', class: 'buka', 'aria-label': 'Capaian ' + s.nama, onclick: () => pilih(!lebar.matches && kini === s ? null : s) }, 'Capaian');
+    const inp = h('input', { class: 'angka', inputmode: 'numeric', maxlength: 3, value: r.nilai == null ? '' : r.nilai, disabled: kunci, 'aria-label': 'Nilai ' + s.nama,
+      onfocus: () => { if (lebar.matches && kini !== s) pilih(s); },
+      oninput: () => { const v = inp.value.trim(); const ok = v === '' || (/^\d{1,3}$/.test(v) && +v <= 100); inp.classList.toggle('salah', !ok); if (!ok) return; r.nilai = v === '' ? null : +v; simpan(s); },
+      onkeydown: e => { if (e.key === 'Enter' || e.key === 'ArrowDown' || e.key === 'ArrowUp'){ e.preventDefault(); const x = [].slice.call(badan.querySelectorAll('.angka')), t = x[x.indexOf(inp) + (e.key === 'ArrowUp' ? -1 : 1)]; if (t){ t.focus(); t.select(); } } } });
+    const li = h('li', {}, h('span', { class: 'no' }, i + 1), h('b', { class: 'nm' }, s.nama), inp, st, btn); LI[s.pd_id] = { li, st, btn }; return li;
+  }
+  const isi = () => { kosongkan(badan); siswa.forEach((s, i) => badan.append(baris(s, i))); siswa.forEach(segar); hitung(); if (!kini && lebar.matches) kini = siswa[0] || null; if (kini) lukis(kini); tandai(); };
+  const ganti = () => { if (!badan.isConnected) return lebar.removeListener(ganti); if (!kini && lebar.matches) kini = siswa[0] || null; if (kini) lukis(kini); tandai(); }; lebar.addListener(ganti);
   async function tempel(){
     const ta = h('textarea', { rows: 10, placeholder: '85\n90\n78' });
     const v = await dialog('Tempel nilai dari Excel', [h('p', {}, 'Salin satu kolom nilai dari Excel dengan urutan siswa yang sama seperti di layar (', siswa.length, ' baris). Baris kosong dilewati. Boleh juga dua kolom: nama lalu nilai.'), ta], [{ teks: 'Batal', nilai: () => false }, { teks: 'Masukkan', utama: true, nilai: () => ta.value }]);
@@ -449,7 +487,31 @@ LAYAR.nilai = (el, a) => {
     if (!await tanya('Periksa dulu', [h('p', {}, rencana.length + ' nilai akan dimasukkan.' + (gagal.length ? ' ' + gagal.length + ' baris dilewati: ' + gagal.slice(0, 5).join('; ') : '')), h('table', { class: 'buku-nilai' }, rencana.map(x => h('tr', {}, h('td', {}, x[0].nama), h('td', { class: 'ang' }, x[1]))))], 'Masukkan nilai')) return;
     rencana.forEach(x => { rekam('nilai', p.pemb_id, x[0].pd_id).nilai = x[1]; ubah('nilai', p.pemb_id, x[0].pd_id); }); isi();
   }
-  isi();
+  isi(); if (a[1] && kini) setTimeout(() => pilih(kini, true), 0);
+};
+
+/* ---------- pratinjau deskripsi ----------
+   Guru mapel: hanya mapelnya. Wali kelas dan operator: juga semua mapel satu siswa, urutannya seperti di rapor. */
+LAYAR.pratinjau = (el, a) => {
+  const milik = pembSaya(), ks = kelasWali(), cara = a[0] === 'siswa' && ks.length ? 'siswa' : a[0] === 'mapel' || !ks.length ? 'mapel' : 'siswa', saya = {}; milik.forEach(p => { saya[p.pemb_id] = 1; });
+  const catat = n => !adaNilai(n) ? 'Nilai belum diisi' : !deskripsi(n) ? 'Deskripsi belum ada' : deskripsi(n).length > BATAS ? 'Deskripsi kepanjangan' : '';
+  const tabel = (kepala, isi) => h('div', { class: 'gulir' }, h('table', { class: 'buku-nilai lihat-desk' }, h('thead', {}, h('tr', {}, h('th', {}, 'No'), h('th', {}, kepala), h('th', { class: 'ang' }, 'Nilai'), h('th', {}, 'Capaian kompetensi'))), h('tbody', {}, isi)));
+  const barisnya = (i, nama, ket, n, p, s) => { const k = catat(n), lewat = tidakMuat(n).length; return h('tr', { class: k ? 'kurang' : null }, h('td', {}, i + 1), h('th', {}, nama, ket ? h('small', {}, ket) : null, saya[p.pemb_id] && !terkunci() ? h('a', { href: '#nilai/' + encodeURIComponent(p.pemb_id) + '/' + encodeURIComponent(s.pd_id) }, k ? 'Lengkapi' : 'Ubah') : null), h('td', { class: 'ang' }, adaNilai(n) ? n.nilai : '-'), h('td', {}, k ? h('b', { class: 'tanda' }, k) : null, deskripsi(n) ? kutipan(n) : null, lewat ? h('small', {}, lewat + ' TP tidak ikut tercetak karena sudah ' + BATAS + ' huruf.') : null)); };
+  const ringkas = (siap, dari, apa) => h('p', { class: 'catatan' + (siap === dari ? ' hijau' : '') }, siap === dari ? 'Semua ' + apa + ' sudah siap cetak.' : siap + ' dari ' + dari + ' ' + apa + ' siap cetak. Yang belum siap bertanda kuning.');
+  const pindah = ks.length ? h('div', { class: 'sub' }, [['siswa', 'Per siswa, semua mapel'], ['mapel', 'Per mapel, semua siswa']].map(x => h('a', { href: '#pratinjau/' + x[0], 'aria-current': x[0] === cara ? 'page' : null }, x[1]))) : null;
+  if (cara === 'siswa'){
+    const r = ks.find(x => x.rombel_id === a[1]) || ks[0], sis = siswaDi(r.rombel_id), s = sis.find(x => x.pd_id === a[2]) || sis[0], i = sis.indexOf(s);
+    tambah(el, [h('div', { class: 'judul' }, h('h1', {}, 'Pratinjau deskripsi'), ks.length > 1 ? pilihan(ks.map(x => [x.rombel_id, x.nama]), r.rombel_id, v => buka('pratinjau', 'siswa', v), 'Kelas') : h('span', { class: 'cap' }, namaKelas(r))), pindah]);
+    if (!s) return el.append(h('p', { class: 'catatan' }, 'Kelas ini belum punya siswa.'));
+    const ps = pembDi(r.rombel_id).filter(p => ikut(p, s.pd_id)), n = p => IX.nilai[p.pemb_id + '|' + s.pd_id], ke = x => sis[i + x] && buka('pratinjau', 'siswa', r.rombel_id, sis[i + x].pd_id);
+    tambah(el, [h('div', { class: 'alat pilih-siswa' }, h('button', { disabled: i < 1, onclick: () => ke(-1) }, 'Sebelumnya'), pilihan(sis.map((x, k) => [x.pd_id, (k + 1) + '. ' + x.nama]), s.pd_id, v => buka('pratinjau', 'siswa', r.rombel_id, v), 'Siswa'), h('button', { disabled: i >= sis.length - 1, onclick: () => ke(1) }, 'Berikutnya')),
+      ringkas(ps.filter(p => !catat(n(p))).length, ps.length, 'mapel'), tabel('Mata pelajaran', ps.map((p, k) => barisnya(k, infoMapel(p).nama_rapor, namaGuru(p.ptk_id), n(p), p, s)))]);
+  } else {
+    const semua = milik.slice(); ks.forEach(r => pembDi(r.rombel_id).forEach(p => { if (!semua.some(x => x.pemb_id === p.pemb_id)) semua.push(p); }));
+    const p = semua.find(x => x.pemb_id === a[1]) || semua[0], sis = siswaDi(p.rombel_id), n = s => IX.nilai[p.pemb_id + '|' + s.pd_id];
+    tambah(el, [h('div', { class: 'judul' }, h('h1', {}, 'Pratinjau deskripsi'), pilihan(semua.map(x => [x.pemb_id, IX.rombel[x.rombel_id].nama + ', ' + infoMapel(x).nama_rapor]), p.pemb_id, v => buka('pratinjau', 'mapel', v), 'Kelas dan mapel')), pindah,
+      ringkas(sis.filter(s => !catat(n(s))).length, sis.length, 'siswa'), tabel('Nama siswa', sis.map((s, k) => barisnya(k, s.nama, '', n(s), p, s)))]);
+  }
 };
 
 /* ---------- tujuan pembelajaran ---------- */
