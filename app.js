@@ -98,7 +98,7 @@ const ISIAN = ['kepsek', 'kepsek_nip', 'kota', 'nama_cetak', 'kelompok', 'websit
 async function simpanIsian(ubah, tgl, kunci){
   const x = {}; ISIAN.forEach(k => { if (D.sekolah[k] != null) x[k] = D.sekolah[k]; }); Object.assign(x, ubah);
   const t = tgl === undefined ? D.semester.tanggal_rapor : tgl;
-  await panggil('rpr_atur_simpan', { p_semester: D.semester.semester_id, p_isian: x, p_tanggal: t || null, p_terkunci: kunci === undefined ? D.semester.terkunci : kunci });
+  await panggil('rpr_atur_simpan', { p_semester: D.semester.semester_id, p_isian: x, p_tanggal: t || null, p_terkunci: kunci === undefined ? null : kunci });
   Object.assign(D.sekolah, x);
 }
 /* Menyamakan nama, urutan, dan tampil-tidaknya mapel dengan rapor resmi. Hanya sekali untuk tiap mapel;
@@ -257,6 +257,7 @@ const IKON = {
   kosong: '<path d="M4 4h16v16H4zM4 12h16M12 4v16"/><path d="M15 16h2" stroke-width="3"/>',
   tp: '<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2"/>',
   wali: '<circle cx="9" cy="8" r="3.500"/><path d="M3 20c0-4 2.500-6 6-6s6 2 6 6M16 5a3.500 3.500 0 010 6.500M18 14.500c2 .8 3 2.500 3 5.500"/>',
+  gembok: '<path d="M5 11h14v9H5zM8 11V8a4 4 0 018 0v3"/><path d="M12 14.500v2" stroke-width="2.400"/>',
   pratinjau: '<path d="M5 3h9l5 5v13H5zM14 3v5h5"/><path d="M8.500 12.500h7M8.500 16h5"/>',
   leger: '<path d="M4 4h16v16H4zM9 4v16M4 9h16M14 9v11"/>',
   cetak: '<path d="M7 9V4h10v5M7 17H4v-8h16v8h-3M7 14h10v6H7z"/>',
@@ -294,7 +295,7 @@ function rangka(){
     D.daftar_semester.map(x => h('option', { value: x, selected: D.semester && x === D.semester.semester_id }, SMT(x).nama + ' ' + SMT(x).ta)));
   tambah(app, [
     h('header', { class: 'atas' }, logo('logo'), h('div', { class: 'nama' }, h('b', {}, K.NAMA), h('span', {}, D.sekolah.nama || 'e-Rapor')),
-      s ? pilih : null, D.semester && D.semester.terkunci ? h('span', { class: 'cap' }, 'Dikunci') : null, h('span', { id: 'simpan', class: 'simpan' }, 'Semua tersimpan'),
+      s ? pilih : null, D.semester && D.semester.terkunci ? h('span', { class: 'cap' }, ikon('gembok'), 'Terkunci') : null, h('span', { id: 'simpan', class: 'simpan' }, 'Semua tersimpan'),
       h('button', { class: 'orang', title: 'Akun saya', onclick: menuAkun }, D.akun.nama), h('button', { class: 'keluar', onclick: () => keluarAkun() }, 'Keluar')),
     h('nav', { class: 'tab', 'aria-label': 'Menu' }, isiMenu()),
     h('main', { class: 'lembar', id: 'lembar', tabindex: '-1' })
@@ -333,7 +334,24 @@ function gambar(){
 window.addEventListener('hashchange', gambar);
 const buka = (...a) => { location.hash = a.map(encodeURIComponent).join('/'); };
 const pilihan = (opsi, nilai, fn, label) => h('select', { 'aria-label': label, onchange: e => fn(e.target.value) }, opsi.map(o => h('option', { value: o[0], selected: o[0] === nilai }, o[1])));
-const terkunci = () => D.semester.terkunci && !operator();
+/* Kunci semester berlaku untuk semua akun. Server ikut menolak, jadi tidak bisa diakali dari layar. */
+const terkunci = () => !!D.semester.terkunci;
+const tandaKunci = apa => !terkunci() ? null : h('div', { class: 'catatan gembok', role: 'note' }, ikon('gembok'), h('p', {}, h('b', {}, (apa || 'Nilai dan TP') + ' semester ini terkunci'), operator() ? 'Tidak ada yang bisa mengubahnya sampai kuncinya dibuka.' : 'Isinya hanya bisa dilihat. Kalau ada yang perlu diperbaiki, hubungi admin untuk membukanya.'), operator() ? h('button', { type: 'button', onclick: e => sibuk(e.currentTarget, () => aturKunci(false)) }, 'Buka kunci') : null);
+async function aturKunci(mau){
+  if (Object.keys(S.kotor).length) await kirimSimpanan();
+  if (mau && Object.keys(S.kotor).length) throw new Error('Masih ada isian yang belum tersimpan. Tunggu sampai tulisan di atas menjadi Semua tersimpan, lalu kunci lagi.');
+  if (mau){
+    D = await panggil('rpr_muat', { p_semester: D.semester.semester_id }); D.sekolah = D.sekolah || {}; susunIndeks();
+    let kosong = 0, desk = 0; pembSaya().forEach(p => siswaDi(p.rombel_id).forEach(s => { const n = IX.nilai[p.pemb_id + '|' + s.pd_id]; if (!adaNilai(n)) kosong++; else if (!deskripsi(n)) desk++; }));
+    const kk = kelas().filter(r => siswaDi(r.rombel_id).some(s => !kokuLengkap(r, IX.walas[r.rombel_id + '|' + s.pd_id]))).map(r => r.nama);
+    const kurang = [kosong ? kosong + ' nilai masih kosong' : '', desk ? desk + ' deskripsi belum ada' : '', kk.length ? 'Kokurikuler belum lengkap: ' + kk.join(', ') : ''].filter(Boolean);
+    if (!await tanya('Kunci nilai dan TP semester ini?', [h('p', {}, 'Setelah dikunci, nilai, TP, kehadiran, catatan, kokurikuler, dan ekskul tidak bisa diubah siapa pun, termasuk operator. Mencetak dan mengirim ke Dapodik tetap bisa.'),
+      kurang.length ? h('div', { class: 'catatan' }, h('b', {}, 'Masih ada yang belum selesai:'), h('ul', {}, kurang.map(x => h('li', {}, x)))) : h('p', { class: 'catatan hijau' }, 'Semua nilai, deskripsi, dan kokurikuler sudah lengkap.')], kurang.length ? 'Tetap kunci' : 'Kunci sekarang')) return;
+  } else if (!await tanya('Buka kunci semester ini?', 'Semua guru bisa mengubah nilai dan TP lagi sampai dikunci kembali. Kalau rapor sudah dicetak atau nilai sudah dikirim ke Dapodik, perubahannya perlu dicetak dan dikirim ulang.', 'Buka kunci')) return;
+  await simpanIsian({}, undefined, mau); D.semester.terkunci = mau;
+  panggil('rpr_catat', { p_aksi: mau ? 'mengunci nilai dan TP' : 'membuka kunci nilai dan TP', p_rinci: { semester: D.semester.semester_id } }).catch(() => {});
+  rangka(); gambar(); kabar(mau ? 'Nilai dan TP terkunci.' : 'Kunci dibuka. Guru bisa mengubah lagi.');
+}
 const LAYAR = {};
 const persen = (n, N) => N ? (n === N ? 100 : Math.min(99, Math.round(n / N * 100))) : 0;
 const batang = (n, N) => h('span', { class: 'batang' + (N && n === N ? ' utuh' : ''), 'aria-hidden': 'true' }, h('span', { style: 'width:' + persen(n, N) + '%' }));
@@ -342,14 +360,14 @@ const panelRingkas = (judul, kalimat, tombol, baris) => h('section', { class: 'r
 
 /* ---------- beranda ---------- */
 LAYAR.beranda = el => {
-  const milik = pembSaya();
+  const milik = pembSaya(), gembok = terkunci(); tambah(el, tandaKunci());
   const hit = p => { const a = siswaDi(p.rombel_id); return { n: a.filter(s => adaNilai(IX.nilai[p.pemb_id + '|' + s.pd_id])).length, N: a.length }; };
   const tanpaDesk = milik.reduce((t, p) => t + siswaDi(p.rombel_id).filter(s => { const n = IX.nilai[p.pemb_id + '|' + s.pd_id]; return adaNilai(n) && !deskripsi(n); }).length, 0);
   const total = milik.reduce((t, p) => { const x = hit(p); return { n: t.n + x.n, N: t.N + x.N }; }, { n: 0, N: 0 });
   const judul = total.N && total.n === total.N ? 'Semua nilai sudah terisi' : total.n ? (total.N - total.n) + ' nilai masih kosong' : 'Nilai belum diisi';
   const perKelas = {}; milik.forEach(p => { const x = hit(p), k = p.rombel_id, a = perKelas[k] || (perKelas[k] = { n: 0, N: 0 }); a.n += x.n; a.N += x.N; });
   el.append(panelRingkas(judul, total.n + ' dari ' + total.N + ' nilai sudah terisi.' + (tanpaDesk ? ' ' + tanpaDesk + ' di antaranya belum punya deskripsi untuk rapor cetak.' : ''),
-    total.N > total.n ? h('a', { class: 'tombol emas', href: '#kosong' }, 'Isi yang kosong') : null, kelas().filter(r => perKelas[r.rombel_id] && perKelas[r.rombel_id].N).map(r => [namaKelas(r), perKelas[r.rombel_id].n, perKelas[r.rombel_id].N])));
+    total.N > total.n && !gembok ? h('a', { class: 'tombol emas', href: '#kosong' }, 'Isi yang kosong') : null, kelas().filter(r => perKelas[r.rombel_id] && perKelas[r.rombel_id].N).map(r => [namaKelas(r), perKelas[r.rombel_id].n, perKelas[r.rombel_id].N])));
   if (operator()){
     const ks = kelas(), kol = []; D.mapel.filter(m => m.tampil).forEach(m => { if (D.pembelajaran.some(p => p.mapel_kunci === m.kunci && IX.rombel[p.rombel_id])) kol.push(m); });
     el.append(h('div', { class: 'gulir' }, h('table', { class: 'buku-nilai rekap' },
@@ -361,8 +379,8 @@ LAYAR.beranda = el => {
   } else {
     el.append(h('ul', { class: 'daftar' }, milik.map(p => { const x = hit(p); return h('li', {}, h('a', { href: '#nilai/' + p.pemb_id }, h('b', {}, infoMapel(p).nama_rapor), h('span', {}, namaKelas(IX.rombel[p.rombel_id])), h('i', { class: x.n === x.N ? 'penuh' : x.n ? 'sebagian' : 'nol' }, x.n + ' dari ' + x.N))); })));
     if (!milik.length) el.append(h('p', {}, 'Dapodik belum mencatat jam mengajar untuk Anda di semester ini.'));
-    kelas().filter(r => korKoku(r) && korKoku(r) === D.akun.ptk_id).forEach(r => el.append(h('p', { class: 'catatan' }, 'Anda koordinator kokurikuler ' + namaKelas(r) + '. ', h('a', { href: '#koku/' + r.rombel_id }, 'Isi capaian kokurikuler'))));
-    kelasWali().forEach(r => el.append(h('p', { class: 'catatan' }, 'Anda wali ' + namaKelas(r) + '. ', h('a', { href: '#wali/' + r.rombel_id }, 'Isi kehadiran dan catatan'))));
+    kelas().filter(r => korKoku(r) && korKoku(r) === D.akun.ptk_id).forEach(r => el.append(h('p', { class: 'catatan' }, 'Anda koordinator kokurikuler ' + namaKelas(r) + '. ', h('a', { href: '#koku/' + r.rombel_id }, gembok ? 'Lihat capaian kokurikuler' : 'Isi capaian kokurikuler'))));
+    kelasWali().forEach(r => el.append(h('p', { class: 'catatan' }, 'Anda wali ' + namaKelas(r) + '. ', h('a', { href: '#wali/' + r.rombel_id }, gembok ? 'Lihat kehadiran dan catatan' : 'Isi kehadiran dan catatan'))));
   }
 };
 
@@ -390,7 +408,7 @@ LAYAR.kosong = el => {
     urut.forEach((k, i) => { const a = per[k], x = a[0]; badan.append(h('details', { class: 'grup-kosong', open: urut.length < 8 || i < 3 }, h('summary', {}, h('b', {}, PK.cara === 'mapel' ? infoMapel(x.p).nama_rapor : x.s.nama), h('span', {}, (PK.cara === 'mapel' ? x.r.nama + (namaGuru(x.p.ptk_id) ? ', ' + namaGuru(x.p.ptk_id) : '') : kelasSiswa(x.s))), h('i', {}, a.length + ' kosong')), h('ul', {}, a.map(y => baris(y, PK.cara === 'mapel' ? y.s.nama : infoMapel(y.p).nama_rapor))))); });
     if (!urut.length) badan.append(h('p', { class: 'catatan' + (semua.length ? '' : ' hijau') }, semua.length ? 'Tidak ada yang cocok dengan pencarian ini.' : 'Semua siswa sudah punya nilai di setiap mapelnya.'));
   }
-  tambah(el, [jumlah, h('p', { class: 'ket' }, kunci ? 'Nilai semester ini dikunci operator.' : 'Ketik angkanya, lalu tekan Enter untuk pindah ke bawah. Tersimpan sendiri. Hanya isi nilai yang benar-benar dari guru mapelnya.'),
+  tambah(el, [jumlah, tandaKunci('Nilai'), h('p', { class: 'ket' }, kunci ? '' : 'Ketik angkanya, lalu tekan Enter untuk pindah ke bawah. Tersimpan sendiri. Hanya isi nilai yang benar-benar dari guru mapelnya.'),
     h('div', { class: 'alat saring' }, cari, pilihan([['', 'Semua kelas']].concat(kelas().map(r => [r.nama, r.nama])), PK.kelas, v => { PK.kelas = v; isi(); }, 'Kelas'), pilihan([['mapel', 'Urut per mapel'], ['siswa', 'Urut per siswa']], PK.cara, v => { PK.cara = v; isi(); }, 'Urutan')), badan]); hitung(); isi();
 };
 
@@ -412,15 +430,15 @@ LAYAR.nilai = (el, a) => {
   const hitung = () => { jumlah.textContent = siswa.filter(s => lengkap(IX.nilai[p.pemb_id + '|' + s.pd_id])).length + ' dari ' + siswa.length + ' siswa lengkap'; };
   const belum = () => siswa.filter(s => { const r = N(s); return adaNilai(r) && !r.teks && !r.tp_t.length && !r.tp_r.length; });
   tambah(el, [h('div', { class: 'judul' }, h('h1', {}, infoMapel(p).nama_rapor), pilihan(milik.map(x => [x.pemb_id, IX.rombel[x.rombel_id].nama + ', ' + infoMapel(x).nama_rapor]), p.pemb_id, v => buka('nilai', v), 'Kelas dan mapel')),
-    h('div', { class: 'alat' }, jumlah, kunci ? h('span', { class: 'cap' }, 'Dikunci operator') : [
+    h('div', { class: 'alat' }, jumlah, kunci ? null : [
       h('button', { onclick: () => tempel() }, 'Tempel dari Excel'),
       tps.length ? h('button', { onclick: async () => {
         const b = belum(); if (!b.length) return kabar('Tidak ada siswa bernilai yang TP-nya belum dipilih.');
         if (!await tanya('Anggap semua TP tercapai?', h('p', {}, b.length + ' siswa sudah punya nilai tetapi TP-nya belum dipilih. Semua TP-nya akan ditandai tercapai. Setelah itu buka siswa yang perlu peningkatan, lalu ubah TP-nya.'), 'Tandai tercapai')) return;
         b.forEach(s => { N(s).tp_t = tps.map(t => t.id); ubah('nilai', p.pemb_id, s.pd_id); }); kabar(b.length + ' siswa ditandai tercapai semua. Ubah yang perlu peningkatan.'); isi();
       } }, 'Isi TP yang belum dipilih') : null],
-      h('a', { class: 'tombol', href: '#pratinjau/mapel/' + p.pemb_id }, 'Lihat semua deskripsi'))]);
-  if (!tps.length) el.append(h('p', { class: 'catatan' }, 'Belum ada tujuan pembelajaran untuk mapel ini, jadi deskripsi belum bisa disusun otomatis. ', h('a', { href: '#tp/' + p.pemb_id }, 'Isi tujuan pembelajaran')));
+      h('a', { class: 'tombol', href: '#pratinjau/mapel/' + p.pemb_id }, 'Lihat semua deskripsi')), tandaKunci('Nilai')]);
+  if (!tps.length && !kunci) el.append(h('p', { class: 'catatan' }, 'Belum ada tujuan pembelajaran untuk mapel ini, jadi deskripsi belum bisa disusun otomatis. ', h('a', { href: '#tp/' + p.pemb_id }, 'Isi tujuan pembelajaran')));
   el.append(barisFormatNilai(p, gambar));
   const badan = h('ol', { class: 'siswa isi-nilai' }), panel = h('section', { class: 'capaian', 'aria-label': 'Capaian siswa' }), sisi = h('div', { class: 'sisi' }), LI = {};
   el.append(h('div', { class: 'dua-lajur' }, badan, sisi));
@@ -517,12 +535,12 @@ LAYAR.pratinjau = (el, a) => {
 /* ---------- tujuan pembelajaran ---------- */
 LAYAR.tp = (el, a) => {
   const pil = [], ada = {}; pembSaya().forEach(p => { if (!ada[p.mapel_kunci]){ ada[p.mapel_kunci] = 1; pil.push(p); } });
-  const p = pembSaya().find(x => x.pemb_id === a[0]) || pil[0], kunci = p.mapel_kunci, s = SMT(D.semester.semester_id), tkOf = x => IX.rombel[x.rombel_id].tingkat;
+  const p = pembSaya().find(x => x.pemb_id === a[0]) || pil[0], kunci = p.mapel_kunci, s = SMT(D.semester.semester_id), tkOf = x => IX.rombel[x.rombel_id].tingkat, gembok = terkunci();
   const tks = pembSaya().filter(x => x.mapel_kunci === kunci).map(tkOf).filter((x, i, y) => y.indexOf(x) === i).sort(), saring = tks.indexOf(+a[1]) >= 0 ? +a[1] : 0, tetap = saring || (tks.length === 1 ? tks[0] : 0);   // tetap = tingkat yang sudah pasti; 0 = guru memilih sendiri per baris
   const wakil = pil.find(x => x.mapel_kunci === kunci).pemb_id;
   tambah(el, [h('div', { class: 'judul' }, h('h1', {}, 'Tujuan pembelajaran'), pilihan(pil.map(x => [x.pemb_id, infoMapel(x).nama_rapor]), wakil, v => buka('tp', v), 'Mata pelajaran'),
     tks.length > 1 ? pilihan([['', 'Semua tingkat']].concat(tks.map(t => [String(t), 'Tingkat ' + t])), saring ? String(saring) : '', v => v ? buka('tp', p.pemb_id, v) : buka('tp', p.pemb_id), 'Saring tingkat') : null),
-    h('p', { class: 'ket' }, (tetap ? '' : 'Pilih tingkatnya di tiap baris. ') + 'Tersimpan sendiri setelah pindah dari kotaknya. Satu TP berlaku untuk semua kelas di tingkat itu.')]);
+    gembok ? tandaKunci('TP') : h('p', { class: 'ket' }, (tetap ? '' : 'Pilih tingkatnya di tiap baris. ') + 'Tersimpan sendiri setelah pindah dari kotaknya. Satu TP berlaku untuk semua kelas di tingkat itu.')]);
   const ol = h('ol', { class: 'tp tabel-tp' }), punya = t => D.tp.filter(x => x.mapel_kunci === kunci && x.tingkat === t);
   tambah(el, barisFormatTP(p, () => isi()));
   el.append(h('div', { class: 'kepala-tp', 'aria-hidden': 'true' }, ['No', 'Tingkat', 'Fase', 'Semester', 'Tujuan pembelajaran', ''].map(x => h('span', {}, x)))); el.append(ol);
@@ -539,9 +557,9 @@ LAYAR.tp = (el, a) => {
   const nomori = () => { const n = {}; [].forEach.call(ol.children, li => { const t = li.tp; if (t){ n[t.tingkat] = (n[t.tingkat] || 0) + 1; li.firstChild.textContent = n[t.tingkat]; } else li.firstChild.textContent = ''; }); };
   const dipakai = t => D.nilai.filter(n => (n.tp_t || []).concat(n.tp_r || []).indexOf(t.id) >= 0).length;
   function baris(t){
-    const li = h('li', { class: t ? '' : 'baru' }), no = h('span', { class: 'no' }), ta = h('textarea', { rows: 1, maxlength: 400, 'aria-label': 'Tujuan pembelajaran', placeholder: 'Ketik tujuan pembelajaran', oninput: () => tinggi(ta) }); li.tp = t || null; if (t) ta.value = t.teks;
+    const li = h('li', { class: t ? '' : 'baru' }), no = h('span', { class: 'no' }), ta = h('textarea', { rows: 1, maxlength: 400, disabled: gembok, 'aria-label': 'Tujuan pembelajaran', placeholder: 'Ketik tujuan pembelajaran', oninput: () => tinggi(ta) }); li.tp = t || null; if (t) ta.value = t.teks;
     const tk = tks.length > 1 ? pilihan([['', 'Pilih']].concat(tks.map(x => [String(x), String(x)])), String(t ? t.tingkat : tetap || ''), () => pindah(), 'Tingkat') : null, tingkat = () => tk ? +tk.value : tks[0];
-    if (tk && t) tk.options[0].remove();
+    if (tk && t) tk.options[0].remove(); if (tk) tk.disabled = gembok;
     const jadikan = x => { li.tp = x; li.classList.remove('baru'); if (tk && !tk.options[0].value) tk.options[0].remove(); };
     /* Tingkat baris ini saja yang berubah. TP yang sudah ditandai pada siswa tidak dipindah, supaya tandanya tidak hilang. */
     function pindah(){
@@ -564,17 +582,17 @@ LAYAR.tp = (el, a) => {
     ta.addEventListener('blur', () => { if (ta.classList.contains('salah') && !ta.dataset.kotor) simpanBaris(); });
     ta.addEventListener('paste', e => { const b = pecah((e.clipboardData || window.clipboardData).getData('text')); if (b.length < 2 || li.tp) return; e.preventDefault(); if (!tingkat()){ tk.classList.add('salah'); kabar('Pilih tingkatnya dulu, lalu tempel lagi.', true); return; } sibuk(null, async () => { await antre; await tambahkan(tingkat(), b); isi(); kabar(b.length + ' TP ditambahkan.'); }); });
     ta.addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); const x = [].slice.call(ol.querySelectorAll('textarea')), n = x[x.indexOf(ta) + 1]; if (n) n.focus(); else if (rapi(ta.value)) tambahSatu(); } });
-    li.append(no, h('span', { class: 'kol', 'data-l': 'Tingkat' }, tk || String(tks[0])), h('span', { class: 'kol', 'data-l': 'Fase' }, 'D'), h('span', { class: 'kol', 'data-l': 'Semester' }, String(s.smt)), ta, h('span', {}, hapus)); return li;
+    li.append(no, h('span', { class: 'kol', 'data-l': 'Tingkat' }, tk || String(tks[0])), h('span', { class: 'kol', 'data-l': 'Fase' }, 'D'), h('span', { class: 'kol', 'data-l': 'Semester' }, String(s.smt)), ta, h('span', {}, gembok ? null : hapus)); return li;
   }
   const tambahSatu = () => { const li = baris(null); ol.append(li); nomori(); const x = li.querySelector('select'); (x && !x.value ? x : li.querySelector('textarea')).focus(); };
-  const isi = () => { kosongkan(ol); (saring ? [saring] : tks).forEach(t => punya(t).forEach(x => ol.append(baris(x)))); if (!ol.children.length) ol.append(baris(null)); nomori(); [].forEach.call(ol.querySelectorAll('textarea'), tinggi); };
+  const isi = () => { kosongkan(ol); (saring ? [saring] : tks).forEach(t => punya(t).forEach(x => ol.append(baris(x)))); if (!ol.children.length){ if (gembok){ ol.append(h('li', { class: 'kosong' }, 'Mapel ini belum punya TP.')); return; } ol.append(baris(null)); } nomori(); [].forEach.call(ol.querySelectorAll('textarea'), tinggi); };
   const banyak = async () => {
     const ta = h('textarea', { rows: 8, placeholder: 'Satu baris satu TP. Contoh:\nMenyajikan data dalam bentuk diagram lingkaran\nMenghitung peluang kejadian sederhana' }); let t = tetap || tks[0];
     if (!await dialog('Tempel banyak TP', [tks.length > 1 ? kolom('Tingkat', pilihan(tks.map(x => [String(x), 'Tingkat ' + x]), String(t), v => { t = +v; }, 'Tingkat')) : null, kolom('Daftar TP', ta)], [{ teks: 'Batal', nilai: () => false }, { teks: 'Tambahkan TP', utama: true }])) return;
     const b = pecah(ta.value); if (!b.length){ kabar('Tulis dulu TP-nya.', true); return; }
     await sibuk(null, async () => { await antre; await tambahkan(t, b); isi(); kabar(b.length + ' TP ditambahkan.'); });
   };
-  el.append(h('div', { class: 'alat' }, h('button', { class: 'utama', onclick: tambahSatu }, 'Tambah TP'), h('button', { onclick: banyak }, 'Tempel banyak TP'))); isi();
+  if (!gembok) el.append(h('div', { class: 'alat' }, h('button', { class: 'utama', onclick: tambahSatu }, 'Tambah TP'), h('button', { onclick: banyak }, 'Tempel banyak TP'))); isi();
 };
 
 /* ---------- wali kelas ---------- */
@@ -639,7 +657,7 @@ function teksKoku(r, w){
 }
 const kokuLengkap = (r, w) => { const x = (w && w.koku) || {}, sub = subKoku(r); return !!x.teks || (sub.length > 0 && sub.every(q => TINGKAT[(x.s || {})[q]])); };
 function kepalaKelas(el, menu, judul, ruang, r){
-  tambah(el, [h('div', { class: 'judul' }, h('h1', {}, judul), ruang.length > 1 ? pilihan(ruang.map(x => [x.rombel_id, x.nama]), r.rombel_id, v => buka(menu, v), 'Kelas') : null), terkunci() ? h('p', { class: 'cap' }, 'Dikunci operator') : null]);
+  tambah(el, [h('div', { class: 'judul' }, h('h1', {}, judul), ruang.length > 1 ? pilihan(ruang.map(x => [x.rombel_id, x.nama]), r.rombel_id, v => buka(menu, v), 'Kelas') : null), tandaKunci({ koku: 'Kokurikuler', ekskul: 'Ekstrakurikuler' }[menu] || 'Kehadiran dan catatan')]);
 }
 
 LAYAR.wali = (el, a) => {
@@ -968,15 +986,16 @@ LAYAR.atur = (el, a) => {
   tambah(el, [h('h1', {}, 'Pengaturan'), h('div', { class: 'sub' }, bag.map(x => h('a', { href: '#atur/' + x[0], 'aria-current': x[0] === b ? 'page' : null }, x[1])))]);
   if (!D.semester){ el.append(h('p', {}, 'Tarik data dari Dapodik dulu.')); return; }
   if (b === 'rapor'){
-    const i = f => h('input', { value: D.sekolah[f] || '' }), kep = i('kepsek'), nip = i('kepsek_nip'), kota = i('kota'), web = i('website'), surel = i('email'), tgl = h('input', { type: 'date', value: D.semester.tanggal_rapor || '' }), kun = h('input', { type: 'checkbox', checked: D.semester.terkunci });
+    const i = f => h('input', { value: D.sekolah[f] || '' }), kep = i('kepsek'), nip = i('kepsek_nip'), kota = i('kota'), web = i('website'), surel = i('email'), tgl = h('input', { type: 'date', value: D.semester.tanggal_rapor || '' }), kun = h('button', { class: D.semester.terkunci ? '' : 'utama', onclick: () => sibuk(kun, () => aturKunci(!D.semester.terkunci)) }, D.semester.terkunci ? 'Buka kunci' : 'Kunci nilai dan TP');
     const cetak = Object.assign({}, D.sekolah.nama_cetak || {}), wali = kelas().map(r => r.ptk_id).filter((x, n, z) => x && z.indexOf(x) === n);
     const nm = wali.map(id => h('input', { value: namaGuru(id) }));
     const btn = h('button', { class: 'utama', onclick: () => sibuk(btn, async () => {
       wali.forEach((id, n) => { cetak[id] = rapi(nm[n].value); });
-      await simpanIsian({ kepsek: rapi(kep.value), kepsek_nip: rapi(nip.value), kota: rapi(kota.value), website: rapi(web.value), email: rapi(surel.value), nama_cetak: cetak }, tgl.value || null, kun.checked);
-      D.semester.tanggal_rapor = tgl.value || null; D.semester.terkunci = kun.checked; rangka(); gambar(); kabar('Pengaturan tersimpan.');
+      await simpanIsian({ kepsek: rapi(kep.value), kepsek_nip: rapi(nip.value), kota: rapi(kota.value), website: rapi(web.value), email: rapi(surel.value), nama_cetak: cetak }, tgl.value || null);
+      D.semester.tanggal_rapor = tgl.value || null; rangka(); gambar(); kabar('Pengaturan tersimpan.');
     }) }, 'Simpan pengaturan');
-    el.append(h('div', { class: 'tambah' }, kolom('Nama kepala sekolah dan gelar', kep), kolom('NIP kepala sekolah', nip), kolom('Tempat penandatanganan', kota, 'Contoh: Bontomanai'), kolom('Tanggal rapor semester ini', tgl), kolom('Website sekolah', web), kolom('E-mail sekolah', surel), wali.length ? h('h2', {}, 'Nama wali kelas di rapor') : null, wali.map((id, n) => kolom((IX.guru[id] || {}).nama || 'Guru', nm[n], 'Tambahkan gelar kalau di Dapodik belum ada')), h('label', { class: 'baris-cek' }, kun, ' Kunci nilai semester ini. Guru tidak bisa mengubah lagi, operator masih bisa.'), btn));
+    el.append(h('section', { class: 'tambah kunci-semester' + (D.semester.terkunci ? ' tutup' : '') }, h('div', {}, h('h2', {}, D.semester.terkunci ? 'Nilai dan TP terkunci' : 'Nilai dan TP masih bisa diubah'), h('p', {}, D.semester.terkunci ? 'Tidak ada yang bisa mengubah isian semester ini sampai kuncinya dibuka.' : 'Kunci setelah semua guru selesai mengisi, sebelum mengirim ke Dapodik dan mencetak rapor.')), kun));
+    el.append(h('div', { class: 'tambah' }, kolom('Nama kepala sekolah dan gelar', kep), kolom('NIP kepala sekolah', nip), kolom('Tempat penandatanganan', kota, 'Contoh: Bontomanai'), kolom('Tanggal rapor semester ini', tgl), kolom('Website sekolah', web), kolom('E-mail sekolah', surel), wali.length ? h('h2', {}, 'Nama wali kelas di rapor') : null, wali.map((id, n) => kolom((IX.guru[id] || {}).nama || 'Guru', nm[n], 'Tambahkan gelar kalau di Dapodik belum ada')), btn));
   }
   if (b === 'mapel'){
     const br = D.mapel.map(m => ({ m, n: h('input', { value: m.nama_rapor }), u: h('input', { class: 'angka', inputmode: 'numeric', value: m.urut }), t: h('input', { type: 'checkbox', checked: m.tampil, 'aria-label': 'Tampilkan ' + m.nama_rapor }), k: pilihan([['Wajib', 'Wajib'], ['Pilihan', 'Pilihan']], kelompokMapel(m), () => {}, 'Kelompok ' + m.nama_rapor) }));

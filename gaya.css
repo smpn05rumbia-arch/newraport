@@ -218,6 +218,11 @@ body:not(.dalam){background:var(--latar) linear-gradient(var(--rangka),var(--ran
 @media (max-width:760px){.isi-nilai .no{align-self:start;padding-top:10px}.isi-nilai .buka{padding:8px 10px;font-size:15px}.siswa.isi-nilai>li{grid-template-columns:22px minmax(0,1fr) 62px auto;gap:2px 8px}.isi-nilai .angka{width:60px}.capaian{padding:14px}.geser{width:100%}.geser button{flex:1}.tp-siswa .ruas{display:flex}.tp-siswa .ruas button{flex:1 1 auto;padding:4px 6px}.pilih-siswa{display:grid;grid-template-columns:1fr 1fr}.pilih-siswa select{grid-column:1/-1;grid-row:1;width:100%}
   .lihat-desk,.lihat-desk tbody,.lihat-desk tr{display:block;width:100%}.lihat-desk thead{display:none}.lihat-desk tr{display:grid;grid-template-columns:26px minmax(0,1fr) 44px;border-bottom:1px solid var(--garis)}.lihat-desk tr>*{border:0}.lihat-desk tbody th{max-width:none;min-width:0;padding-left:4px}.lihat-desk td:last-child{grid-column:1/-1;min-width:0;padding-top:0;padding-left:12px}.lihat-desk td.ang{font-weight:600;font-size:17px}}
 
+/* kunci semester */
+.gembok,.kunci-semester{display:flex;flex-wrap:wrap;gap:10px 20px;align-items:center;justify-content:space-between}.gembok p,.kunci-semester p{margin:0}.gembok p{flex:1 1 220px}.gembok p b{display:block}.gembok .ikon{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:var(--emas);color:#33240a;flex:none}.gembok .ikon svg{width:24px;height:24px}.gembok{flex-wrap:nowrap;justify-content:flex-start}.gembok button{flex:none}.atas .cap{display:inline-flex;align-items:center;gap:6px}.atas .cap svg{width:20px;height:20px;display:block}.kunci-semester>div{flex:1 1 280px}.kunci-semester{margin-bottom:16px}.kunci-semester.tutup{background:var(--hijau2);border-color:#a9d9bf}
+.tabel-tp select:disabled{appearance:none;-webkit-appearance:none}@media (max-width:760px){.atas .cap{display:none}}
+.tabel-tp textarea:disabled,.tabel-tp select:disabled{background:none;border-color:transparent;color:var(--tinta);opacity:1;-webkit-text-fill-color:var(--tinta)}
+
 /* rapor cetak: mengikuti tata letak e-Rapor SMP */
 @font-face{font-family:Rapor;font-weight:400;src:url(huruf/dejavu-cond.woff2) format('woff2')}
 @font-face{font-family:Rapor;font-weight:700;src:url(huruf/dejavu-cond-bold.woff2) format('woff2')}

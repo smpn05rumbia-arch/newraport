@@ -68,6 +68,7 @@ function formatTersimpan(p, rid){
 async function masukkanTP(kunci, tingkat, teks){
   const punya = {}; D.tp.forEach(t => { if (t.mapel_kunci === kunci && t.tingkat === tingkat) punya[bandingTeks(t.teks)] = 1; });
   const baru = []; teks.map(rapi).forEach(t => { const k = bandingTeks(t); if (k && !punya[k]){ punya[k] = 1; baru.push(t); } });
+  if (terkunci()) return -baru.length;   // terkunci: TP baru hanya dihitung, tidak dimasukkan
   for (let i = 0; i < baru.length; i += 60){ const r = await panggil('rpr_tp_tambah', { p_mapel: kunci, p_tingkat: tingkat, p_smt: SMT(D.semester.semester_id).smt, p_teks: baru.slice(i, i + 60) }); D.tp = D.tp.filter(x => !(x.mapel_kunci === kunci && x.tingkat === tingkat)).concat(r || []); }
   D.tp.forEach(t => { IX.tp[t.id] = t; }); return baru.length;
 }
@@ -90,7 +91,7 @@ async function isiFormat(file){
   if (/^FORMAT IMPORT NILAI RAPOR/i.test(judul)){
     const f = mapelFormat(b), teks = []; for (let c = 8; c < 80; c++){ const k = hurufKolom(c), kd = rapi(b.baca(k + '6')); if (!kd || kd === 'TR') break; teks.push(b.baca(k + '5')); }
     const n = await masukkanTP(f.p.mapel_kunci, IX.rombel[f.p.rombel_id].tingkat, teks), simpan = simpanFormat(IX.rombel[f.rid] ? f.rid : f.p.rombel_id, f.kode, file.name, buf), x = isiNilai(b, file.name);
-    x.tersimpan = simpan; if (n) x.info = n + ' TP dari e-Rapor masuk ke ' + K.NAMA; return x;
+    x.tersimpan = simpan; if (n) x.info = n > 0 ? n + ' TP dari e-Rapor masuk ke ' + K.NAMA : -n + ' TP di berkas ini belum ada di ' + K.NAMA + ' dan tidak ditambahkan, karena TP terkunci'; return x;
   }
   if (/^FORMAT IMPORT NILAI EKS?TRA/i.test(judul)) return isiEkskul(b, file.name, judul);
   if (/KOKURIKULER/i.test(judul)) throw new Error('format kokurikuler belum didukung, karena e-Rapor menilainya per subdimensi');
@@ -102,7 +103,7 @@ async function isiTP(b, nama){
   let m = cari(); if (!m) throw new Error('mapelnya tidak ada di aplikasi ini untuk semester yang dibuka');
   const per = {}; let isi = 0, n = 0, lain = 0; for (let r = 4; r < 104; r++){ const t = rapi(b.baca('E' + r)), tk = +b.baca('B' + r); if (!t) continue; isi++; if (+b.baca('D' + r) !== smt || !D.pembelajaran.some(p => p.mapel_kunci === m.kunci && IX.rombel[p.rombel_id].tingkat === tk)){ lain++; continue; } (per[tk] = per[tk] || []).push(t); }
   for (const tk of Object.keys(per)) n += await masukkanTP(m.kunci, +tk, per[tk]);
-  if (isi) return { nama, ket: m.nama, teks: (n ? n + ' TP masuk ke ' + K.NAMA : 'semua TP-nya sudah ada di sini') + '.', catatan: lain ? [lain + ' TP dilewati karena untuk semester atau tingkat lain'] : [], blob: null, masuk: true };
+  if (isi) return { nama, ket: m.nama, teks: (n > 0 ? n + ' TP masuk ke ' + K.NAMA : n < 0 ? -n + ' TP tidak ditambahkan, karena TP terkunci' : 'semua TP-nya sudah ada di sini') + '.', catatan: lain ? [lain + ' TP dilewati karena untuk semester atau tingkat lain'] : [], blob: null, masuk: true };
   if (!m.tp.length) return { nama, ket: m.nama, teks: 'formatnya masih kosong, dan TP mapel ini di ' + K.NAMA + ' juga belum ada. Isi dulu di menu Tujuan belajar.', catatan: [], blob: null };
   return { nama, ket: 'TP ' + m.nama, teks: m.tp.length + ' TP terisi.', catatan: m.tp.length > 100 ? ['Hanya 100 TP pertama yang muat'] : [], blob: await berkasTP(m, b) };
 }
@@ -168,7 +169,7 @@ async function unduhNilai(p, rid){
 /* Baris kecil di menu Tujuan belajar dan Nilai. */
 function barisFormatTP(p, sesudah){
   const m = daftarTP().find(x => x.kunci === p.mapel_kunci), hasil = h('div', { class: 'hasil' });
-  return [h('div', { class: 'alat' }, unggahFormat('Unggah format e-Rapor', hasil, isi => { sesudah(); kosongkan(hasil); tambah(hasil, isi); }), h('button', { onclick: e => sibuk(e.currentTarget, async () => {
+  return [h('div', { class: 'alat' }, terkunci() ? null : unggahFormat('Unggah format e-Rapor', hasil, isi => { sesudah(); kosongkan(hasil); tambah(hasil, isi); }), h('button', { onclick: e => sibuk(e.currentTarget, async () => {
     const x = daftarTP().find(y => y.kunci === p.mapel_kunci); if (!x || !x.tp.length) throw new Error('Mapel ini belum punya TP.');
     unduh(await berkasTP(x), amanNama('f_tp_' + x.nama) + '.xlsx');
   }) }, 'Unduh TP untuk e-Rapor')), hasil];
